@@ -44,7 +44,7 @@ export function PageSkeleton({
 }) {
   if (variant === 'boot') {
     return (
-      <div className="ms-boot-skeleton" aria-label={label}>
+      <div className="ms-boot-skeleton" role="status" aria-label={label}>
         <div className="ms-boot-skeleton-inner">
           <CloverStarLoader size="lg" scene="boot" label={label} />
         </div>

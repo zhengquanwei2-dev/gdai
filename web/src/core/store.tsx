@@ -6,13 +6,21 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { flushSync } from 'react-dom';
 import { api, invalidateApiCache, onAuthExpired } from './api';
 import { isBrandStorageKey, readBrandStorage, writeBrandStorage } from './storage';
 import { isSoundEnabled, playChime, setSoundEnabledState } from './sound';
+import {
+  closePlayer, getPlayerState, installAudioController, playTrack, seek, setPlaybackRate,
+  subscribePlayer, togglePlay, type AudioTrack,
+} from './audio';
+import { subscribeOrbPrefs } from '../orb/orbPrefs';
 import { useSseStream } from './sse';
-import { orbAgentError, orbPlay, orbWhisper } from '../orb/orbBridge';
+import { orbPlay, orbWhisper } from '../orb/orbBridge';
+import { orbAttention, orbTaskFeedback, reviewOrbTaskSnapshot } from '../orb/orbFeedback';
+import { isOrbPaused } from '../orb/orbMotion';
 import type {
   AuthConfig,
   BillingOverview,
@@ -62,13 +70,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const item: ToastItem =
         typeof input === 'string' ? { id, tone: 'info', title: input } : { ...input, id };
-      if (item.tone === 'success') {
+      if (item.tone === 'success' && !isOrbPaused()) {
         orbPlay('success');
-      } else if (item.tone === 'warning') {
-        orbPlay('refuse');
-      } else if (item.tone === 'error') {
-        const severe = /401|403|429|500|502|503|风控|无权限|拒绝/i.test(`${item.title} ${item.description || ''}`);
-        orbAgentError(severe);
+      } else if (item.tone === 'warning' || item.tone === 'error') {
+        const severe = item.tone === 'error' && /401|403|429|500|502|503|风控|无权限|拒绝/i.test(`${item.title} ${item.description || ''}`);
+        orbAttention(item.tone, severe);
       }
       setToasts((prev) => [...prev.slice(-3), item]);
       const ttl = item.durationMs ?? (item.actionLabel ? 8000 : 4200);
@@ -136,7 +142,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return 'celadon';
   });
   const [zenMode, setZenMode] = useState(false);
-  const [soundEnabled, setSoundEnabledLocal] = useState<boolean>(() => isSoundEnabled());
+  const soundEnabled = useSyncExternalStore(subscribeOrbPrefs, isSoundEnabled, isSoundEnabled);
 
   useEffect(() => {
     if (!window.matchMedia) return;
@@ -179,7 +185,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setSoundEnabled = useCallback((v: boolean) => {
-    setSoundEnabledLocal(v);
     setSoundEnabledState(v);
     if (v) playChime('success');
   }, []);
@@ -301,17 +306,15 @@ export function useTheme() {
 }
 
 // ======================== GLOBAL MINI AUDIO PLAYER ========================
-export interface AudioTrack {
-  id: string;
-  title: string;
-  subtitle?: string;
-  src: string;
-}
+export type { AudioTrack } from './audio';
 
 interface AudioControlContextValue {
   track: AudioTrack | null;
+  kind: 'media' | 'speech' | 'case';
   playing: boolean;
-  playTrack: (t: AudioTrack) => void;
+  playbackRate: number;
+  setPlaybackRate: typeof setPlaybackRate;
+  playTrack: typeof playTrack;
   togglePlay: () => void;
   seek: (sec: number) => void;
   closePlayer: () => void;
@@ -327,85 +330,13 @@ const AudioProgressContext = createContext<AudioProgressContextValue | null>(nul
 
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
   const { notify } = useToast();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [track, setTrack] = useState<AudioTrack | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-
-  useEffect(() => {
-    const audio = new Audio();
-    audioRef.current = audio;
-    const onTime = () => setCurrentTime(audio.currentTime || 0);
-    const onDur = () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-    const onEnded = () => setPlaying(false);
-    const onError = () => {
-      if (!audio.getAttribute('src')) return;
-      setPlaying(false);
-      notify({ tone: 'warning', title: '音频暂时无法播放', description: '音频文件可能仍在生成或链接已失效，请稍后重试。' });
-    };
-    audio.addEventListener('timeupdate', onTime);
-    audio.addEventListener('loadedmetadata', onDur);
-    audio.addEventListener('durationchange', onDur);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-    return () => {
-      audio.removeEventListener('timeupdate', onTime);
-      audio.removeEventListener('loadedmetadata', onDur);
-      audio.removeEventListener('durationchange', onDur);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    };
-  }, [notify]);
-
-  const playTrack = useCallback((next: AudioTrack) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setTrack(next);
-    if (audio.src !== new URL(next.src, window.location.origin).href) {
-      audio.src = next.src;
-    }
-    audio.play().catch(() => {});
-  }, []);
-
-  const togglePlay = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || !track) return;
-    if (audio.paused) audio.play().catch(() => {});
-    else audio.pause();
-  }, [track]);
-
-  const seek = useCallback((sec: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.currentTime = Math.max(0, Math.min(audio.duration || 0, sec));
-  }, []);
-
-  const closePlayer = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    setTrack(null);
-    setPlaying(false);
-    setCurrentTime(0);
-    setDuration(0);
-  }, []);
+  const { track, kind, playing, currentTime, duration, playbackRate } =
+    useSyncExternalStore(subscribePlayer, getPlayerState, getPlayerState);
+  useEffect(() => installAudioController((title) => notify({ tone: 'warning', title })), [notify]);
 
   const controlValue = useMemo(
-    () => ({ track, playing, playTrack, togglePlay, seek, closePlayer }),
-    [track, playing, playTrack, togglePlay, seek, closePlayer],
+    () => ({ track, kind, playing, playbackRate, setPlaybackRate, playTrack, togglePlay, seek, closePlayer }),
+    [track, kind, playing, playbackRate],
   );
   const progressValue = useMemo(() => ({ currentTime, duration }), [currentTime, duration]);
   return (
@@ -546,6 +477,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const authExpiredHandledRef = useRef(false);
 
   const clearSessionState = useCallback(() => {
+    if (userRef.current) closePlayer();
     setUser(null);
     setProjects([]);
     setProjectsError('');
@@ -733,7 +665,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       if (authExpiredHandledRef.current) return;
       authExpiredHandledRef.current = true;
       try {
-        const curPath = `${window.location.pathname}${window.location.search}`;
+        const curPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         if (!/^(\/v2)?\/(auth|login|signin|register|signup|share)(\/|$)/.test(window.location.pathname)) {
           sessionStorage.setItem('gdai:return-to', curPath);
         }
@@ -768,6 +700,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   // Live user SSE notifications + live global task queue & billing sync
+  useEffect(() => {
+    if (!booting && user) reviewOrbTaskSnapshot(activeTasks);
+  }, [booting, user?.id, activeTasks]);
+
   const taskSyncTimerRef = useRef<number | null>(null);
   const billingSyncTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -784,14 +720,17 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         const item = msg.notification as NotificationItem;
         setNotifications((prev) => [item, ...prev.slice(0, 49)]);
         setUnreadNotifications((c) => c + 1);
-        notify({ tone: item.kind === 'error' ? 'error' : 'info', title: item.title, description: item.body });
+        const tone = item.kind === 'error' || item.kind === 'warning' ? item.kind : 'info';
+        if (tone === 'info' && !isOrbPaused() && !getPlayerState().track) playChime('reminder');
+        notify({ tone, title: item.title, description: item.body });
       }
       if (msg.kind === 'task_sync') {
+        orbTaskFeedback(msg.taskId, msg.state);
         if (taskSyncTimerRef.current) window.clearTimeout(taskSyncTimerRef.current);
         taskSyncTimerRef.current = window.setTimeout(() => {
           refreshTasks();
         }, 480);
-        if (msg.state && ['done', 'failed', 'stopped', 'uncertain'].includes(msg.state)) {
+        if (msg.state && ['done', 'failed', 'stopped', 'uncertain', 'interrupted', 'missing'].includes(msg.state)) {
           invalidateApiCache('/api/billing');
           invalidateApiCache('/api/projects');
           if (billingSyncTimerRef.current) window.clearTimeout(billingSyncTimerRef.current);

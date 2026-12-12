@@ -22,11 +22,11 @@ const TOUR_STEPS = [
 ];
 
 const PRACTICE_STEPS = [
-  { label: '定位指挥台输入框', detail: '输入任意创作意图并选择模式，演练全程不消耗任何真实积分。' },
-  { label: '体验模板市场一键 Remix', detail: '在模板市场挑选东方雅瓷作品集或海报配方，1 秒生成可运行项目。' },
-  { label: '预览实时沙箱与分享链接', detail: '生成带密码与过期时间的只读分享链接，直接发给客户评审。' },
-  { label: '查看数字资产库与缩略图', detail: '自动生成高速 WebP 缩略图，跨项目一键复用任意图片与音频。' },
-  { label: '掌握快捷键与深浅双色', detail: '随时按 Ctrl+K 快速跳转，或在左侧底部切换瓷釉浅色 / 曜石深色。' },
+  { label: '写下想法', detail: '在首页输入主题或上传图片，选择整套作品、海报、图文、配音或网页。' },
+  { label: '换成自己的内容', detail: '打开「发现」，选一个案例，替换标题和正文，再检查预览。' },
+  { label: '保存到项目', detail: '登录后把试做作品保存到项目。在「我的作品」中打开原稿，继续编辑。' },
+  { label: '复用已有素材', detail: '打开「数字资产」，选中图片或音频，复制到新项目继续使用。' },
+  { label: '分享前检查', detail: '挑选需要交付的文件，预览收件人能看到的内容，再设置口令和有效期。' },
 ];
 
 export function OnboardingOverlay({
@@ -103,7 +103,7 @@ export function OnboardingOverlay({
             <InlineOrbAvatar size={84} elevated initialAction="celebrate" clickAction="wink" label="果冻AI 新手向导" />
             <div style={{ flex: 1, minWidth: 200 }}>
               <Badge tone="brand">欢迎，{user?.displayName || '创作者'}</Badge>
-              <h2 style={{ margin: '8px 0 4px', fontSize: '1.15rem' }}>欢迎加入果冻AI 全能创作空间</h2>
+              <h2 style={{ margin: '8px 0 4px', fontSize: '1.15rem' }}>从你感兴趣的内容开始</h2>
               <p className="ms-hint" style={{ margin: 0 }}>
                 先勾选你最常做的方向，再选择喜欢的上手方式（可随时跳过）。
               </p>
@@ -148,7 +148,7 @@ export function OnboardingOverlay({
                 <strong>基础引导 · 30 秒速览</strong>
                 <Badge tone="brand">推荐</Badge>
               </div>
-              <span className="ms-hint">3 张卡片快速看懂全能指挥台、六大工坊与云端快照保护。</span>
+              <span className="ms-hint">了解案例试做、积分报价和文件交付。</span>
             </button>
 
             <button
@@ -161,10 +161,10 @@ export function OnboardingOverlay({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong>进阶实操 · 5 步聚光灯演练</strong>
+                <strong>创作流程 · 5 步指南</strong>
                 <Badge tone="bronze">零积分消耗</Badge>
               </div>
-              <span className="ms-hint">零基础专属：按步骤熟悉核心能力，演练过程绝不扣减真实积分。</span>
+              <span className="ms-hint">从写下想法到分享成品，了解每一步在哪里操作。</span>
             </button>
           </div>
 
@@ -253,7 +253,7 @@ export function OnboardingOverlay({
               </Button>
             ) : (
               <Button variant="primary" disabled={saving} onClick={() => finish(false)}>
-                完成 5 步演练！
+                完成指南
               </Button>
             )}
           </div>

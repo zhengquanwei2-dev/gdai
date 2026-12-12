@@ -283,7 +283,9 @@ export async function exportContactSheetBlob(images: Asset[], projectTitle: stri
       const dh = img.naturalHeight * s;
       ctx.drawImage(img, x + 12 + (cellW - 24 - dw) / 2, y + 12 + (cellH - 12 - dh) / 2, dw, dh);
       ctx.restore();
-    } catch {}
+    } catch {
+      throw new Error(`无法读取图片 ${asset.name}`);
+    }
 
     ctx.fillStyle = '#101916';
     ctx.font = '600 18px system-ui, sans-serif';

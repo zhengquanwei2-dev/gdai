@@ -9,9 +9,11 @@ import {
   Monitor,
   Moon,
   Palette,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import { api } from '../core/api';
+import { useRouter } from '../core/router';
 import { PolicyLinks } from '../ui/PolicyLinks';
 import { type AccentPalette, useAuth, useBilling, useTheme, useToast } from '../core/store';
 import { Badge, Button } from '../ui/Primitives';
@@ -27,6 +29,7 @@ const ACCENT_SWATCHES: Array<{ id: AccentPalette; label: string; color: string }
 ];
 
 export function MobileProfileView() {
+  const { navigate } = useRouter();
   const { user, logout } = useAuth();
   const { billing, refreshBilling } = useBilling();
   const { resolvedTheme, toggleTheme, accent, setAccent } = useTheme();
@@ -191,6 +194,22 @@ export function MobileProfileView() {
 
       {/* Grouped Settings & Help */}
       <div className="m-list-group">
+        <button type="button" className="m-list-row" onClick={() => navigate('/settings/mascot')}>
+          <span><Sparkles size={18} /> 小果冻、动效与声音</span>
+          <ChevronRight size={17} />
+        </button>
+        <button type="button" className="m-list-row" onClick={() => navigate('/billing')}>
+          <span><Coins size={18} /> 积分明细与方案</span>
+          <ChevronRight size={17} />
+        </button>
+        <button type="button" className="m-list-row" onClick={() => navigate('/settings/security')}>
+          <span><Lock size={18} /> 设备管理与账号设置</span>
+          <ChevronRight size={17} />
+        </button>
+        <button type="button" className="m-list-row" onClick={() => navigate('/support')}>
+          <span><HelpCircle size={18} /> 帮助中心与工单进度</span>
+          <ChevronRight size={17} />
+        </button>
         <button type="button" className="m-list-row" onClick={() => setPwOpen(true)}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
             <Lock size={18} style={{ color: 'var(--brand)' }} /> 修改登录密码

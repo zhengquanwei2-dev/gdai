@@ -1,1 +1,0 @@
-var e={terms:`2026-12-11`,privacy:`2026-12-11`,aiDisclaimer:`2026-12-11`};export{e as t};

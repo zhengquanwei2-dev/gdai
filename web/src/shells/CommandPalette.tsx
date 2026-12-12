@@ -3,16 +3,13 @@ import { readBrandStorage, removeBrandStorage, writeBrandStorage } from '../core
 import {
   Activity,
   Blocks,
-  Code2,
+  Compass,
   CreditCard,
   FolderClosed,
   Home,
   HelpCircle,
-  Image as ImageIcon,
-  LayoutDashboard,
   Layers,
   Maximize2,
-  Mic,
   Moon,
   Palette,
   Plus,
@@ -23,12 +20,13 @@ import {
   Sun,
   Trash2,
   Volume2,
-  Workflow,
 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { type AccentPalette, useAuth, useProjects, useTheme, useToast } from '../core/store';
 import { useRouter } from '../core/router';
 import { api } from '../core/api';
+import { projectRoute, projectRouteLabel, useRecentProjects } from '../navigation/projectRoute';
+import { studioOptions } from '../navigation/studioOptions';
 import { orbOpenQuickChat, orbPoke } from '../orb/orbBridge';
 
 interface CmdItem {
@@ -53,6 +51,7 @@ export function CommandPalette({
 }) {
   const { user } = useAuth();
   const { projects, refreshProjects } = useProjects();
+  const recentProjects = useRecentProjects(projects);
   const { notify } = useToast();
   const {
     resolvedTheme,
@@ -128,7 +127,7 @@ export function CommandPalette({
           try {
             const p = await api.createProject({ title: '未命名创作项目' });
             await refreshProjects();
-            navigate({ page: 'studio', projectId: p.id, studio: 'chat' });
+            navigate(projectRoute(p));
           } catch (err) {
             notify({ tone: 'error', title: '创建项目失败', description: (err as Error).message });
           }
@@ -217,27 +216,26 @@ export function CommandPalette({
       {
         id: 'orb-prefs',
         group: 'AI 形象',
-        label: '调整 AI 形象嘴型与主动表情频率',
+        label: '调整小果冻的出现频率、表情、动作和嘴型',
         icon: <Palette size={16} />,
-        run: () => go({ page: 'settings', section: 'appearance' }),
+        run: () => go({ page: 'settings', section: 'mascot' }),
       },
-      ...(
-        [
-          ['code', '新建网页编程 IDE 项目', <Code2 key="c" size={16} />],
-          ['image', '新建图像暗房项目', <ImageIcon key="i" size={16} />],
-          ['speech', '新建多轨配音台项目', <Mic key="s" size={16} />],
-          ['workflow', '新建节点工作流项目', <Workflow key="w" size={16} />],
-          ['canvas', '新建无限灵感白板项目', <LayoutDashboard key="cv" size={16} />],
-        ] as const
-      ).map(([studio, label, icon]) => ({
+      {
+        id: 'quick-produce',
+        group: '直达新建工坊',
+        label: '新建全套出品',
+        icon: <Sparkles size={16} />,
+        run: () => go({ page: 'produce' }),
+      },
+      ...studioOptions.map(({ studio, label, icon: Icon }) => ({
         id: `quick-${studio}`,
         group: '直达新建工坊',
-        label,
-        icon,
+        label: `新建${label}项目`,
+        icon: <Icon size={16} />,
         run: async () => {
           onOpenChange(false);
           try {
-            const p = await api.createProject({ title: label.replace(/^新建|项目$/g, '') });
+            const p = await api.createProject({ title: `新${label}项目`, category: label });
             await refreshProjects();
             navigate({ page: 'studio', projectId: p.id, studio });
           } catch (err) {
@@ -264,6 +262,7 @@ export function CommandPalette({
         },
       })),
       { id: 'nav-home', group: '工作空间导航', label: '工作台', hint: 'G H', icon: <Home size={16} />, run: () => go({ page: 'home' }) },
+      { id: 'nav-discover', group: '工作空间导航', label: '发现作品', hint: 'G D', icon: <Compass size={16} />, run: () => go({ page: 'discover' }) },
       { id: 'nav-projects', group: '工作空间导航', label: '项目库', hint: 'G P', icon: <FolderClosed size={16} />, run: () => go({ page: 'projects' }) },
       { id: 'nav-resources', group: '工作空间导航', label: '云端资产', hint: 'G R', icon: <Layers size={16} />, run: () => go({ page: 'resources' }) },
       { id: 'nav-marketplace', group: '工作空间导航', label: '模板市场', hint: 'G M', icon: <Sparkles size={16} />, run: () => go({ page: 'marketplace' }) },
@@ -299,14 +298,14 @@ export function CommandPalette({
         });
       }
     }
-    for (const p of projects.slice(0, 12)) {
+    for (const p of recentProjects.slice(0, 12)) {
       base.push({
         id: `proj-${p.id}`,
         group: '最近项目',
         label: p.title,
-        hint: p.category || '项目工作台',
+        hint: projectRouteLabel(p),
         icon: <FolderClosed size={16} />,
-        run: () => go({ page: 'studio', projectId: p.id, studio: 'chat' }),
+        run: () => go(projectRoute(p)),
       });
     }
     for (const t of templates) {
@@ -320,7 +319,7 @@ export function CommandPalette({
       });
     }
     return base;
-  }, [user, projects, templates, resolvedTheme, toggleTheme, zenMode, toggleZenMode, soundEnabled, setSoundEnabled, setAccent, navigate, onOpenChange, onOpenDiagnostics, onOpenTasks, refreshProjects]);
+  }, [user, recentProjects, templates, resolvedTheme, toggleTheme, zenMode, toggleZenMode, soundEnabled, setSoundEnabled, setAccent, navigate, onOpenChange, onOpenDiagnostics, onOpenTasks, refreshProjects, notify]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

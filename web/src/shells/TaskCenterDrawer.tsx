@@ -214,7 +214,7 @@ export function TaskCenterDrawer({
                 </div>
 
                 {expanded && hasSteps && (
-                  <div className="ms-task-steps" aria-label="任务步骤时间线">
+                  <div className="ms-task-steps" role="group" aria-label="任务步骤时间线">
                     {t.steps!.slice(-6).map((s, idx) => (
                       <div key={idx} className="ms-task-step-row">
                         <span>{s.label}</span>

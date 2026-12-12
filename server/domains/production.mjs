@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
-import { db, now, tx, fail, touch, addAsset, assetsFor, single } from '../store.mjs';
+import { db, now, tx, fail, touch, addAsset, assetsFor, single, newProject } from '../store.mjs';
 import { body, json, namedFile } from '../http.mjs';
 import {
   assertProjectAccess,
   canEditProjectRow,
   checkRateLimit,
+  ensureUserWorkspace,
   projectScopeClause,
 } from '../security/tenant.mjs';
 import { TASK_CREDIT_COSTS } from './billing.mjs';
@@ -17,6 +18,7 @@ db.exec(
     'CREATE TABLE IF NOT EXISTS production_versions(projectId TEXT REFERENCES projects ON DELETE CASCADE, revision INTEGER, requestId TEXT, document TEXT NOT NULL, createdAt TEXT, PRIMARY KEY(projectId,revision), UNIQUE(projectId,requestId))',
     'CREATE TABLE IF NOT EXISTS production_jobs(projectId TEXT REFERENCES projects ON DELETE CASCADE, revision INTEGER, requestId TEXT, role TEXT, taskId TEXT, createdAt TEXT, PRIMARY KEY(projectId,requestId))',
     'CREATE TABLE IF NOT EXISTS production_brands(owner TEXT REFERENCES users ON DELETE CASCADE, id TEXT, version INTEGER, document TEXT, PRIMARY KEY(owner,id))',
+    'CREATE TABLE IF NOT EXISTS production_styles(owner TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE, document TEXT NOT NULL)',
     `CREATE TABLE IF NOT EXISTS production_usage(
     projectId TEXT, revision INTEGER, userId TEXT REFERENCES users ON DELETE CASCADE, event TEXT, createdAt TEXT,
     FOREIGN KEY (projectId,revision) REFERENCES production_versions(projectId,revision) ON DELETE CASCADE,
@@ -25,16 +27,17 @@ db.exec(
   ].join(';'),
 );
 
-const common = ['title', 'brand', 'price', 'date'];
+const common = ['title', 'brand', 'person', 'place', 'price', 'date'];
 const textKeys = ['copy', 'social', 'script'];
 const sizes = { square: [1080, 1080], feed: [1080, 1350], story: [1080, 1920], wide: [1920, 1080] };
-const visual = [...common, 'color', 'hero', 'logo', 'cropX', 'cropY'];
+const visual = [...common, 'color', 'font', 'hero', 'logo', 'cropX', 'cropY', 'templateId'];
 const dependencies = {
   copy: [...common, 'copy'],
   social: [...common, 'social'],
   script: [...common, 'script'],
   ...Object.fromEntries(Object.keys(sizes).map((k) => [k, visual])),
-  page: [...visual, 'templateId', 'items', 'copy', 'action', 'kind'],
+  page: [...visual, 'items', 'copy', 'action', 'kind', 'scene'],
+  image: [...common, 'color'],
   voice: [...common, 'script', 'voiceId'],
   srt: [...common, 'script', 'voiceId'],
 };
@@ -45,10 +48,14 @@ const names = {
   page: 'index.html',
   srt: '字幕.srt',
 };
-const brandFields = { brand: 60, color: 7, tone: 100, avoid: 300, audience: 120, logo: 200000 };
+const styleFields = { color: 7, tone: 100, font: 20, voiceId: 200 };
+const brandFields = { ...styleFields, brand: 60, avoid: 300, audience: 120, logo: 200000 };
 const fields = {
   ...brandFields,
   title: 100,
+  person: 80,
+  place: 100,
+  scene: 40,
   price: 60,
   date: 80,
   prompt: 4000,
@@ -60,7 +67,6 @@ const fields = {
   copy: 4000,
   social: 4000,
   script: 4000,
-  voiceId: 200,
   cropX: 4,
   cropY: 4,
 };
@@ -72,9 +78,20 @@ function normalize(data, schema) {
     result[key] = value;
   }
   if (result.color && !/^#[a-f\d]{6}$/i.test(result.color)) fail('请选择有效颜色。');
+  if (result.font && !['sans', 'serif', 'kai'].includes(result.font)) fail('请选择有效字体。');
   if (result.logo && !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(result.logo))
     fail('请重新上传品牌标志。');
   return result;
+}
+function saveStyle(user, input) {
+  if (input.remove) {
+    db.prepare('DELETE FROM production_styles WHERE owner=?').run(user.id);
+    return null;
+  }
+  const style = normalize(input, styleFields);
+  if (!style.color || !style.font) fail('请选择主题色和字体。');
+  db.prepare('INSERT OR REPLACE INTO production_styles VALUES(?,?)').run(user.id, JSON.stringify(style));
+  return style;
 }
 function brandKit(user, input) {
   const doc = normalize(input, brandFields);
@@ -117,9 +134,15 @@ function checkVersion(pid, input) {
   return old;
 }
 function facts(b) {
-  return [b.brand, b.title, b.price, b.date].filter(Boolean).join(' · ');
+  return [b.brand, b.title, b.person, b.place, b.price, b.date].filter(Boolean).join(' · ');
 }
 function output(pid, brief, key, value) {
+  if (key === 'image') {
+    const [asset] = assetsFor(pid, [String(value)]);
+    const ext = asset.mime.match(/^image\/(png|jpeg|webp|gif)$/)?.[1];
+    if (!ext) fail('请选择项目中的图片。');
+    return { id: asset.id, name: '精修图.' + ext, mime: asset.mime };
+  }
   if (key === 'voice') {
     const [a] = assetsFor(pid, [String(value)]);
     if (!/^audio\/(mpeg|mp3|wav|x-wav)$/.test(a.mime)) fail('请选择配音文件。');
@@ -154,6 +177,11 @@ function output(pid, brief, key, value) {
   const a = addAsset({ projectId: pid, name, mime, buffer, metadata: { production: key } });
   return { id: a.id, name, mime };
 }
+function selectedFields(values, allowed) {
+  if (!Array.isArray(values) || values.length > allowed.length || values.some((key) => !allowed.includes(key)))
+    fail('创作单的选项无效。');
+  return [...new Set(values)];
+}
 function save(pid, input) {
   const seen = db
     .prepare('SELECT revision FROM production_versions WHERE projectId=? AND requestId=?')
@@ -170,6 +198,10 @@ function save(pid, input) {
   } else {
     brief = normalize(input.brief, fields);
     if (!brief.title) fail('请填写作品标题。');
+    if (input.brief.authored !== undefined)
+      brief.authored = selectedFields(input.brief.authored, [...textKeys, 'items', 'action']);
+    if (input.brief.targets !== undefined)
+      brief.targets = selectedFields(input.brief.targets, [...textKeys, ...Object.keys(sizes), 'page']);
     const refs = input.brief?.attachments || [];
     if (!Array.isArray(refs) || refs.length > 12 || refs.some((key) => typeof key !== 'string'))
       fail('素材列表无效。');
@@ -179,7 +211,7 @@ function save(pid, input) {
       fail('请选择项目中的图片。');
     const changed = Object.keys(outputs).filter(
       (k) =>
-        dependencies[k].some((f) => old.brief[f] !== brief[f]) ||
+        dependencies[k].some((f) => (old.brief[f] ?? '') !== brief[f]) ||
         (k === 'page' && brief.templateId === 'opening-invite' && old.brief.script !== brief.script),
     );
     if (input.outputs?.voice) {
@@ -191,7 +223,7 @@ function save(pid, input) {
         .get(pid, input.outputs.voice);
       if (source) {
         const spoken = latest(pid, source.revision).brief;
-        if (spoken.script !== brief.script || spoken.voiceId !== brief.voiceId)
+        if (dependencies.voice.some((key) => (spoken[key] ?? '') !== brief[key]))
           fail('口播稿或声音已修改，请重新配音。', 409);
       }
     }
@@ -220,11 +252,64 @@ function save(pid, input) {
     pid,
     revision,
     input.requestId,
-    JSON.stringify({ brief, outputs, stale, failed }),
+    JSON.stringify({ brief, outputs, stale, failed, refined: input.refined }),
     now(),
   );
   touch(pid);
   return latest(pid, revision);
+}
+
+function importDraft(user, input) {
+  const { requestId, heroDataUrl, outputs } = input;
+  if (typeof requestId !== 'string' || !/^[a-f\d-]{36}$/.test(requestId)) fail('缺少草稿编号。');
+  const { id: pid } = newProject(input.brief?.title, requestId, {
+    ownerUserId: user.id,
+    workspaceId: ensureUserWorkspace(user).id,
+    category: '全套出品',
+  });
+  // The client may have lost the HTTP response after the whole import committed.
+  const seen = db.prepare('SELECT revision FROM production_versions WHERE projectId=? AND requestId=?').get(pid, requestId);
+  if (seen) return { projectId: pid, revision: seen.revision };
+  const brief = { ...input.brief, attachments: [], hero: '' };
+  if (heroDataUrl) {
+    if (typeof heroDataUrl !== 'string' || heroDataUrl.length > 4 * 1024 * 1024 ||
+        !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(heroDataUrl)) fail('请重新选择草稿主图。');
+    const buffer = Buffer.from(heroDataUrl.slice(23), 'base64');
+    if (buffer.length < 32 || buffer.readUInt16BE(buffer.length - 2) !== 0xffd9) fail('草稿主图不完整。');
+    brief.hero = addAsset({ projectId: pid, name: '草稿主图.jpg', mime: 'image/jpeg', buffer,
+      metadata: { kind: 'upload' } }).id;
+  }
+  const saved = save(pid, { requestId, expected: 0, brief, outputs });
+  if (typeof input.trialId === 'string' && /^[a-f0-9-]{36}$/.test(input.trialId)) {
+    db.prepare('UPDATE showcase_trials SET projectId=? WHERE id=? AND projectId IS NULL').run(pid, input.trialId);
+  }
+  return { projectId: pid, revision: saved.revision };
+}
+
+function refine(pid, input) {
+  const { requestId, expected, target, assetId, text, html } = input;
+  if (typeof requestId !== 'string' || !/^[a-f\d-]{36}$/.test(requestId)) fail('缺少精修编号。');
+  const seen = db.prepare('SELECT revision FROM production_versions WHERE projectId=? AND requestId=?').get(pid, requestId);
+  if (seen) return { revision: seen.revision };
+  const { brief, revision } = checkVersion(pid, input);
+  if (!revision) fail('请先保存创作单。');
+  const outputs = {};
+  if (textKeys.includes(target)) {
+    if (typeof text !== 'string' || !text.trim()) fail('请选择一段文字。');
+    brief[target] = text;
+    brief.authored = [...new Set([...(brief.authored || []), target])];
+    outputs[target] = true;
+  } else if (target === 'page') {
+    outputs.page = html;
+  } else if (target === 'image' || target === 'voice') {
+    outputs[target] = assetId;
+    if (target === 'voice' && typeof text === 'string' && text.trim()) {
+      brief.script = text;
+      brief.authored = [...new Set([...(brief.authored || []), 'script'])];
+    }
+  } else fail('无法将此类型的成品加入交付清单。');
+  const saved = save(pid, { requestId, expected, brief, outputs, refined: target });
+  return { revision: saved.revision };
 }
 const modes = {
   copy: 'chat',
@@ -239,10 +324,10 @@ const modes = {
 const directions = {
   copy: '写一份适合展示页的主文案，100 字内，只输出正文。',
   social: '写三条风格不同的社交平台文案，标明适合的平台。',
-  script: '写一段不超过 100 字、可直接朗读的口播稿，开头说出品牌、标题、价格与日期（有则保留），只输出正文。',
+  script: '写一段不超过 150 字、可直接朗读的口播稿。按创作场景保留用户给出的人物和事实，只输出正文。',
   strategy: '作为策划，建议一个可执行的创作方向、传播渠道和行动引导。',
   review: '作为校对，逐项比对文案和口播稿与事实，指出不一致和禁用词，并给出修改建议。',
-  image: '创作适合作为宣传海报背景的主题主视觉。画面不要有任何文字、数字、商标或水印，文字将单独排版。',
+  image: '按作品场景创作主题主视觉。画面不要有任何文字、数字、商标或水印，文字将单独排版。',
   code: '基于需求生成独立可交互的单页网站，移动端优先，避免外部依赖，不要外传数据。',
 };
 function jobs(pid) {
@@ -267,7 +352,7 @@ function jobs(pid) {
       const assetId = speech ? t.assetId : JSON.parse(t.checkpoint).assetIds?.[0];
       const original = speech ? latest(pid, job.revision).brief : null;
       const matchesScript =
-        original && original.script === current.script && original.voiceId === current.voiceId;
+        original && dependencies.voice.every((field) => (original[field] ?? '') === (current[field] ?? ''));
       return {
         ...job,
         matchesScript,
@@ -281,27 +366,35 @@ function jobs(pid) {
 function start(pid, input) {
   if (!Object.hasOwn(modes, input.role)) fail('请选择创作角色。');
   const mode = modes[input.role];
-  if (input.cost !== TASK_CREDIT_COSTS[mode]) fail('费用已变化，请再次确认。', 409);
   const existing = db
     .prepare('SELECT taskId FROM production_jobs WHERE projectId=? AND requestId=?')
     .get(pid, input.requestId || '');
   if (existing) return jobs(pid);
+  if (input.cost !== TASK_CREDIT_COSTS[mode]) fail('费用已变化，请再次确认。', 409);
   const { brief: b, revision } = checkVersion(pid, input);
   if (!revision) fail('请先保存创作单。');
   const previous = jobs(pid).find((j) => j.role === input.role && ['running', 'queued'].includes(j.state));
   if (previous) fail('此项还在处理，稍后可查看结果。', 409);
   const requestId = 'produce:' + input.requestId;
+  const scenes = new Map([
+    ['campaign', '商业发布'], ['social', '社媒图文'], ['travel', '旅行手记'], ['personal', '个人视觉'],
+    ['event', '活动邀请'], ['story', '有声故事'], ['site', '互动网页'], ['game', '网页小游戏'],
+  ]);
   const content = [
     directions[input.role],
     '创作要求 ' + b.prompt,
-    '以下为用户确认的最新信息，优先于创作要求中的历史内容。留空的价格、日期请省略。',
+    '以下是用户确认的最新信息，优先于历史内容。省略空白项，避免添加未提供的人名、价格、地点和日期。',
+    '场景 ' + (scenes.get(b.scene) || b.kind || '商业发布'),
     '品牌 ' + b.brand,
     '标题 ' + b.title,
+    '人物 ' + (b.person || ''),
+    '地点 ' + (b.place || ''),
     '价格 ' + b.price,
     '日期 ' + b.date,
     '受众 ' + b.audience,
     '风格 ' + b.tone,
     '品牌色 ' + b.color,
+    '字体 ' + (b.font || 'sans'),
     '禁用 ' + b.avoid,
     '行动引导 ' + b.action,
     ...(['code', 'review', 'social', 'script'].includes(input.role) ? [b.copy, b.social, b.script] : []),
@@ -382,7 +475,7 @@ async function download(res, pid, url, userId) {
 
 export async function handleProduction(req, res, url, user) {
   const match = url.pathname.match(
-    /^\/api\/production(?:\/(brands|[a-f\d-]{36})(?:\/(jobs|stop|download|adoption))?)?$/,
+    /^\/api\/production(?:\/(brands|style|import|[a-f\d-]{36})(?:\/(jobs|stop|download|adoption|refine))?)?$/,
   );
   if (!match) return false;
   if (!user) fail('请登录后继续。', 401);
@@ -403,7 +496,14 @@ export async function handleProduction(req, res, url, user) {
       .prepare('SELECT * FROM production_brands WHERE owner=?')
       .all(user.id)
       .map((r) => ({ ...JSON.parse(r.document), id: r.id, version: r.version }));
-    json(res, { brands, projects, costs: TASK_CREDIT_COSTS });
+    const style = db.prepare('SELECT document FROM production_styles WHERE owner=?').get(user.id);
+    json(res, { brands, projects, costs: TASK_CREDIT_COSTS, style: style ? JSON.parse(style.document) : null });
+  } else if (pid === 'import' && write && !action) {
+    const input = await body(req, 40 * 1024 * 1024);
+    json(res, tx(() => importDraft(user, input)));
+  } else if (pid === 'style' && write && !action) {
+    const input = await body(req, 4096);
+    json(res, tx(() => saveStyle(user, input)));
   } else if (pid === 'brands' && write) {
     const input = await body(req);
     json(
@@ -412,11 +512,12 @@ export async function handleProduction(req, res, url, user) {
     );
   } else {
     const project = assertProjectAccess(user, pid, { write });
-    if (write && action && project.ownerUserId !== user.id)
+    if (write && action && action !== 'refine' && project.ownerUserId !== user.id)
       fail('仅项目所有者可以在超级创作使用积分或停止生成。', 403);
     if (write) {
-      const input = await body(req, action ? 8192 : 28 * 1024 * 1024);
-      if (action === 'adoption')
+      const input = await body(req, !action ? 36 * 1024 * 1024 : action === 'refine' ? 8 * 1024 * 1024 : 8192);
+      if (action === 'refine') json(res, tx(() => refine(pid, input)));
+      else if (action === 'adoption')
         json(
           res,
           tx(() => adoption(pid, input, user.id)),
@@ -443,7 +544,7 @@ export async function handleProduction(req, res, url, user) {
     else {
       const history = db
         .prepare(
-          'SELECT revision,createdAt FROM production_versions WHERE projectId=? ORDER BY revision DESC LIMIT 60',
+          "SELECT revision,createdAt,json_extract(document,'$.refined') AS refined FROM production_versions WHERE projectId=? ORDER BY revision DESC LIMIT 60",
         )
         .all(pid);
       const current = latest(pid);

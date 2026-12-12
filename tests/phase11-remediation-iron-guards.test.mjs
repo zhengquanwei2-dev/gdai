@@ -91,14 +91,17 @@ async function withStudio(exercise) {
     });
 
     // Login as admin
-    await page.goto(`${BASE}/auth`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/auth`, { waitUntil: 'domcontentloaded' });
+    await page.locator('#auth-u').waitFor();
     await page.fill('#auth-u', 'admin');
     await page.fill('#auth-pw', ADMIN_PASS);
     await completeAuthHumanChallenge(page);
     await page.click('button[type="submit"]');
-    const onboardDialog = page.getByRole('dialog').filter({ hasText: '首次使用专属引导' });
-    await onboardDialog.getByRole('button', { name: '保存偏好并开始创作' }).click();
-    await page.getByRole('region', { name: '果冻AI 创作指挥台' }).waitFor({ timeout: 15_000 });
+    // The creation form is also public. Check that the signed-in menu is ready.
+    await page.getByRole('button', { name: '打开个人菜单' }).waitFor();
+    await page.getByRole('textbox', { name: '输入创作内容' }).waitFor();
+    await page.getByRole('button', { name: '小果冻创作助手与形象设置' }).waitFor();
+    await page.getByRole('region', { name: '今天想做点什么？' }).waitFor({ timeout: 15_000 });
 
     await exercise({page,ctx,browser,consoleErrs,pageErrs,failedHttp});
     assert.equal(consoleErrs.length, 0, `Console errors: ${consoleErrs.join(' | ')}`);
@@ -120,33 +123,35 @@ test('Phase 11 Iron Guards: P0/P1 remediation across all studios, billing, BYOK,
     await shot(page, '01_home_1280_light');
 
     // Iron Guard 2: Dark-mode persistence across hard refresh
-    await page.click('button[aria-label="切换为曜石深色主题"]');
+    const themeButton = page.getByRole('button', { name: '切换明暗主题' });
+    await themeButton.click();
     await page.waitForTimeout(850);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark', 'Theme toggled to dark');
     await shot(page, '02_home_1280_dark');
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.getByRole('region', { name: '果冻AI 创作指挥台' }).waitFor({ timeout: 15_000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('region', { name: '今天想做点什么？' }).waitFor({ timeout: 15_000 });
     assert.equal(
       await page.evaluate(() => document.documentElement.dataset.theme),
       'dark',
       'Dark mode MUST persist across page reload!',
     );
     // Switch back to light for light-mode studio audit
-    await page.click('button[aria-label="切换为瓷釉浅色主题"]');
-    await page.waitForTimeout(450);
+    await themeButton.click();
+    await page.locator('html[data-theme="light"]').waitFor();
 
     // Create new project -> enter ChatStudio
-    await page.click('button[aria-label="新建项目"]');
+    await page.getByRole('button', { name: '创作工具', exact: true }).click();
+    const launcher = page.getByRole('dialog', { name: '选择创作工作室' });
+    await launcher.getByRole('button', { name: '在AI 对话中继续' }).click();
     await page.waitForSelector('.ms-studio-root', { timeout: 15_000 });
     const createdChatUrl = page.url();
-    await page.waitForTimeout(400);
-
-    await page.waitForSelector('text=对话模型未接入 API 密钥', { timeout: 8000 });
+    await page.getByRole('status').filter({ hasText: '对话模型尚未配置' }).waitFor({ timeout: 8000 });
 
     // Send a chat message without API key -> verify explicit inline failure card (NO silent swallow!)
     await page.fill('textarea[aria-label="输入对话内容"]', '你好，测试无 API 密钥时的明确反馈');
     await page.click('button[type="submit"]:has-text("发送")');
-    await page.waitForSelector('text=本次回复未能完成（预占积分已自动退回）', { timeout: 10_000 });
+    const failure = page.getByRole('alert').filter({ hasText: '本次回复未能完成' });
+    await failure.getByText(/已退回.*实付 0 积分/).waitFor({ timeout: 10_000 });
     await shot(page, '03_chat_honest_failure_1280');
 
     // Switch to CodeStudio -> verify ZERO 404 before starter creation, then 100/100 Audit Score!
@@ -210,60 +215,68 @@ test('Phase 11 Iron Guards: P0/P1 remediation across all studios, billing, BYOK,
     await shot(page, '07_workflow_studio_1280');
 
     // Check Billing storage parity (MUST NOT be 0 B after uploading demo art + moodboard PNG!)
-    await page.goto(`${BASE}/billing`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/billing`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('text=云端存储占用', { timeout: 10_000 });
     await page.waitForTimeout(450);
     const storageText = await page.locator('.ms-kpi:has-text("云端存储占用") .ms-kpi-value').innerText();
     assert.notEqual(storageText.trim(), '0 B', `Billing storage should reflect uploaded project assets, got "${storageText}"`);
-    const plans = page.getByRole('region', {name: '订阅方案对比'});
-    const lowerPlans = plans.getByRole('button', {name:'当前方案已包含全部权益'});
-    assert.ok(await plans.getByRole('button', {name:'当前生效方案'}).isDisabled());
+    const plans = page.getByRole('region', { name: '订阅方案对比' });
+    const lowerPlans = plans.getByRole('button', { name: '当前方案已包含全部权益' });
+    assert.ok(await plans.getByRole('button', { name: '当前生效方案' }).isDisabled());
     assert.ok(await lowerPlans.count() >= 1);
-    assert.equal(await lowerPlans.count() + 1, await plans.locator('.ms-card').count());
+    assert.equal(await lowerPlans.count() + 1, await plans.getByRole('article').count());
     assert.equal(await plans.locator('button:enabled').count(), 0, 'Enterprise users cannot buy a lower plan');
     await page.waitForSelector('text=额度发放', { timeout: 5000 });
     await shot(page, '08_billing_1280');
 
     // Check Personal BYOK in Settings -> save encrypted key -> reload -> verify masked & no secret leakage
-    await page.goto(`${BASE}/settings/byok`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/settings/byok`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('text=个人自带模型接口', { timeout: 10_000 });
+    await page.getByText(/· 已开放/).waitFor({ timeout: 8000 });
+    const chatKey = page.locator('#byok-key-chat');
+    const chatConfig = page.locator('.ms-card').filter({ has: chatKey });
     await page.fill('#byok-url-chat', 'https://api.example.com/v1');
-    await page.fill('#byok-key-chat', 'sk-test-super-secret-value-9999');
+    await chatKey.fill('sk-test-super-secret-value-9999');
     await page.fill('#byok-model-chat', 'gpt-4o-mini');
-    await page.locator('button:has-text("保存配置")').first().click();
-    await page.waitForSelector('text=已加密存密', { timeout: 8000 });
+    await chatConfig.getByRole('button', { name: '保存配置' }).click();
+    await chatConfig.getByText('已加密存密').waitFor({ timeout: 8000 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await chatConfig.getByText('已加密存密').waitFor({ timeout: 8000 });
+    assert.equal(await chatKey.inputValue(), '', 'Saved BYOK keys must never be filled back into the form');
+    assert.equal(await chatKey.getAttribute('type'), 'password');
     const byokApi = await page.evaluate(() => fetch('/api/me/byok').then((r) => r.json()));
     assert.equal(byokApi.config.chat.hasKey, true, 'BYOK chat slot should report hasKey=true');
     assert.equal(JSON.stringify(byokApi).includes('sk-test-super-secret'), false, 'BYOK response MUST NEVER leak plaintext key');
     await shot(page, '09_settings_byok_1280');
 
     // Check Support ticket creation -> Admin 2-column Ticket Workbench custom reply + Custom Redeem Codes + Readable UA
-    await page.goto(`${BASE}/support`, { waitUntil: 'networkidle' });
-    await page.click('button:has-text("提交新工单")');
-    await page.fill('input[required]', '测试双栏工单正文展示');
-    await page.fill('textarea[required]', '这是完整工单正文内容-XYZ-7788');
-    await page.click('button[type="submit"]:has-text("提交工单")');
+    await page.goto(`${BASE}/support`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: '提交新工单' }).click();
+    const ticket = page.getByRole('dialog', { name: '提交支持工单' });
+    await ticket.getByRole('textbox', { name: '工单主题' }).fill('测试双栏工单正文展示');
+    await ticket.getByRole('textbox', { name: '详细描述' }).fill('这是完整工单正文内容-XYZ-7788');
+    await ticket.getByRole('button', { name: '提交工单' }).click();
     await page.waitForSelector('text=测试双栏工单正文展示', { timeout: 8000 });
 
-    await page.goto(`${BASE}/admin/tickets`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/admin/tickets`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('text=这是完整工单正文内容-XYZ-7788', { timeout: 10_000 });
     await page.fill('textarea[aria-label="管理员自定义工单回复"]', '收到，已针对 XYZ-7788 定向核查完毕！');
-    await page.click('button:has-text("发送定制回复")');
+    await page.getByRole('button', { name: '发送定制回复' }).click();
     await page.waitForSelector('text=收到，已针对 XYZ-7788 定向核查完毕！', { timeout: 8000 });
     await shot(page, '10_admin_tickets_1280');
 
-    await page.goto(`${BASE}/admin/codes`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/admin/codes`, { waitUntil: 'domcontentloaded' });
     await page.click('button:has-text("生成自定义兑换码")');
     await page.waitForSelector('button:has-text("作废")', { timeout: 8000 });
     await page.locator('button:has-text("作废")').first().click();
     await page.waitForSelector('text=已作废', { timeout: 8000 });
 
-    await page.goto(`${BASE}/admin/sessions`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/admin/sessions`, { waitUntil: 'domcontentloaded' });
     await page.locator('.ms-admin-session-toggle').first().click();
     await page.getByRole('columnheader', {name:'设备与浏览器'}).waitFor({ timeout: 8000 });
 
     // Check Capabilities (zero raw YAML frontmatter)
-    await page.goto(`${BASE}/capabilities`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}/capabilities`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('text=查看完整指令说明', { timeout: 10_000 });
     const capText = await page.locator('main').innerText();
     assert.equal(capText.includes('---\nname:'), false, 'Capabilities cards must strip raw YAML frontmatter');
@@ -277,13 +290,16 @@ test('Phase 11 Iron Guards: P0/P1 remediation across all studios, billing, BYOK,
     mPage.on('console', (m) => { if (m.type() === 'error') consoleErrs.push(`[mobile] ${m.text()}`); });
     mPage.on('pageerror', (e) => pageErrs.push(`[mobile] ${e.message}`));
 
-    await mPage.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-    await mPage.getByRole('region', { name: '果冻AI 轻享首页' }).waitFor({ timeout: 12_000 });
+    await mPage.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await mPage.getByRole('region', { name: '今天想做点什么？' }).waitFor({ timeout: 12_000 });
+    await mPage.getByRole('navigation', { name: '底部主导航' }).waitFor();
     await assertZeroOverflowAndAxe(mPage, 'Mobile 390 Home');
     await shot(mPage, '12_mobile_390_home');
 
     // Enter project ChatStudio on Mobile 390x844 -> verify title is NOT vertically single-char crushed!
-    await mPage.goto(createdChatUrl + '?view=desktop', { waitUntil: 'domcontentloaded' });
+    const mobileProject = new URL(createdChatUrl);
+    mobileProject.searchParams.set('view', 'studio');
+    await mPage.goto(mobileProject.href, { waitUntil: 'domcontentloaded' });
     await mPage.waitForSelector('.ms-chat-title', { timeout: 15_000 });
     await mPage.waitForTimeout(450);
     const titleBox = await mPage.locator('.ms-chat-title').boundingBox();
@@ -293,7 +309,10 @@ test('Phase 11 Iron Guards: P0/P1 remediation across all studios, billing, BYOK,
 
     // Switch to CodeStudio on Mobile 390x844 -> verify 3-tab mobile switcher
     await mPage.click('button[role="tab"]:has-text("编程 IDE")');
-    await mPage.waitForSelector('.ms-ide-mobile-tabs', { timeout: 10_000 });
+    const mobileTabs = mPage.getByRole('tablist', { name: '移动端编程视图切换' });
+    await mobileTabs.waitFor({ timeout: 10_000 });
+    assert.equal(await mobileTabs.getByRole('tab').count(), 3);
+    assert.equal(await mobileTabs.getByRole('tab', { selected: true }).count(), 1);
     await assertZeroOverflowAndAxe(mPage, 'Mobile 390 CodeStudio');
     await shot(mPage, '15_mobile_390_code');
 
@@ -301,7 +320,7 @@ test('Phase 11 Iron Guards: P0/P1 remediation across all studios, billing, BYOK,
     await mPage.goto(`${BASE}/legacy/`, { waitUntil: 'domcontentloaded' });
     await mPage.waitForSelector('#moshu-legacy-banner', { timeout: 8000 });
     await mPage.goto(`${BASE}/mobile/`, { waitUntil: 'domcontentloaded' });
-    await mPage.getByRole('region', { name: '果冻AI 轻享首页' }).waitFor({ timeout: 10_000 });
+    await mPage.getByRole('region', { name: '今天想做点什么？' }).waitFor({ timeout: 10_000 });
     assert.equal(new URL(mPage.url()).searchParams.get('view'), 'mobile');
     await mPage.waitForTimeout(900);
     const onboardOverlayCount = await mPage.locator('.onboard-overlay').count();

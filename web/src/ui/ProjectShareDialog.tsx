@@ -8,7 +8,13 @@ import { Modal } from './Modal';
 import { Button } from './Primitives';
 
 const shareableType =
-  /^(?:image\/(?:png|jpeg|gif|webp)|audio\/(?:mpeg|wav|x-wav|ogg|mp4|webm)|text\/(?:plain|markdown|html)|application\/pdf)(?:;|$)/i;
+  /^(?:image\/(?:png|jpeg|gif|webp)|audio\/(?:mpeg|mp3|flac|wav|x-wav|ogg|mp4|webm)|video\/(?:mp4|webm|quicktime|ogg)|text\/(?:plain|markdown|html|vtt)|application\/(?:pdf|x-subrip))(?:;|$)/i;
+
+export const shareLicenseLabels = {
+  display: '仅查看',
+  remix: '允许复刻',
+  assets: '允许复刻和下载',
+};
 
 export function ProjectShareDialog({
   project,
@@ -24,6 +30,7 @@ export function ProjectShareDialog({
   const [versionId, setVersionId] = useState('');
   const [shares, setShares] = useState<ProjectShare[]>([]);
   const [passcode, setPasscode] = useState('');
+  const [license, setLicense] = useState<keyof typeof shareLicenseLabels>('display');
   const [days, setDays] = useState(7);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -41,6 +48,7 @@ export function ProjectShareDialog({
     setSelected([]);
     setVersionId('');
     setPasscode('');
+    setLicense('display');
     setDays(7);
     void Promise.allSettled([
       api.getProject(projectId),
@@ -50,6 +58,7 @@ export function ProjectShareDialog({
       if (!active) return;
       if (detail.status === 'fulfilled')
         setAssets(detail.value.assets.filter((asset) => shareableType.test(asset.mime || '')));
+      else setError((detail.reason as Error).message);
       if (code.status === 'fulfilled')
         setVersions(code.value.versions.filter((version) => Boolean(version.entry)));
       if (history.status === 'fulfilled') setShares(history.value.shares);
@@ -79,6 +88,7 @@ export function ProjectShareDialog({
       const { share } = await api.createProjectShare(project.id, {
         title: project.title,
         scope: 'delivery',
+        license,
         assetIds: selected,
         versionId: versionId || undefined,
         passcode: passcode.trim() || undefined,
@@ -112,7 +122,7 @@ export function ProjectShareDialog({
     <Modal
       open={Boolean(project)}
       onOpenChange={(open) => !open && onClose()}
-      title={`公开只读分享 · ${project?.title || ''}`}
+      title={`分享作品 · ${project?.title || ''}`}
       description="勾选可以公开的成品。访客只会看到这次选中的文件和网页版本。"
     >
       <div style={{ display: 'grid', gap: 14 }}>
@@ -168,6 +178,19 @@ export function ProjectShareDialog({
             </select>
           </label>
         )}
+        <label className="ms-field">
+          收件人权限
+          <select
+            className="ms-input"
+            disabled={busy}
+            value={license}
+            onChange={(event) => setLicense(event.target.value as keyof typeof shareLicenseLabels)}
+          >
+            {Object.entries(shareLicenseLabels).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
         <div className="ms-form-grid-2">
           <label className="ms-field">
             访问口令（选填）
@@ -210,7 +233,7 @@ export function ProjectShareDialog({
                   ? '已撤销'
                   : share.needsRepublish
                     ? '旧链接待重新分享'
-                    : `访问 ${share.viewCount} 次`}
+                    : `${shareLicenseLabels[share.license ?? 'assets']} · 访问 ${share.viewCount} 次`}
               </span>
             </span>
             <div style={{ display: 'flex', gap: 6 }}>

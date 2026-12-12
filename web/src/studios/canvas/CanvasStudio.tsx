@@ -13,6 +13,7 @@ import {
   Plus,
   Redo2,
   Save,
+  SquareDashedMousePointer,
   Sparkles,
   StickyNote,
   Trash2,
@@ -21,7 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { api } from '../../core/api';
+import { api, ApiError } from '../../core/api';
 import { copyText } from '../../core/clipboard';
 import { useRouter } from '../../core/router';
 import { playChime } from '../../core/sound';
@@ -30,7 +31,8 @@ import type { Asset, CanvasEdge, CanvasNode, CanvasNodeType, ProjectDetail } fro
 import { Badge, Button } from '../../ui/Primitives';
 import { Modal } from '../../ui/Modal';
 import { orbPlay } from '../../orb/orbBridge';
-import { setStudioHandoff } from '../studioHandoff';
+import { setStudioHandoff, studioPath } from '../studioHandoff';
+import './canvas.css';
 
 const NODE_TYPE_LABELS: Record<CanvasNodeType, string> = {
   frame: '分区',
@@ -201,7 +203,19 @@ export function CanvasStudio({
   const [nodes, setNodes] = useState<CanvasNode[]>([]);
   const [edges, setEdges] = useState<CanvasEdge[]>([]);
   const [viewport, setViewport] = useState({ x: 10, y: 8, zoom: 0.92 });
-  const [selectedId, setSelectedId] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectOne = (id: string) => setSelectedIds(id ? [id] : []);
+  const [selectMode, setSelectMode] = useState(false);
+  const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number }>();
+  const [ratio, setRatio] = useState('auto');
+  const [exportArea, setExportArea] = useState<'all' | 'selected'>('all');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [saveError, setSaveError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const selected = useMemo(() => nodes.filter((node) => selectedIds.includes(node.id)), [nodes, selectedIds]);
+  const selectedNode = selected.length === 1 ? selected[0] : null;
+  const exportSelection = exportArea === 'selected' && selected.length > 0;
   const [connectMode, setConnectMode] = useState(false);
   const [connectFromId, setConnectFromId] = useState<string>('');
   const [saving, setSaving] = useState(false);
@@ -224,8 +238,9 @@ export function CanvasStudio({
   edgesRef.current = edges;
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
-  const projectIdRef = useRef(project.id);
-  projectIdRef.current = project.id;
+  const inFlight = useRef<Promise<{ revision: number }> | null>(null);
+  const conflictRef = useRef(false);
+  const draftKey = `gdai:canvas-draft:${project.id}`;
   const lastEditSnapRef = useRef<{ id: string; at: number }>({ id: '', at: 0 });
   const projectImages = useMemo(
     () => project.assets.filter((a) => a.mime.startsWith('image/')),
@@ -244,78 +259,82 @@ export function CanvasStudio({
     const maxY = Math.max(...targetNodes.map((n) => n.y + n.h));
     const bw = Math.max(200, maxX - minX);
     const bh = Math.max(160, maxY - minY);
-    const sw = Math.max(360, stage?.clientWidth || 920);
-    const sh = Math.max(300, stage?.clientHeight || 580);
-    const pad = 40;
-    const zoom = Math.max(0.42, Math.min(1.05, Number(Math.min((sw - pad * 2) / bw, (sh - pad * 2) / bh).toFixed(2))));
+    const sw = stage?.clientWidth || 920;
+    const sh = stage?.clientHeight || 580;
+    const pad = Math.min(40, sw * .06, sh * .06);
+    const zoom = Math.max(0.25, Math.min(1.05, Number(Math.min((sw - pad * 2) / bw, (sh - pad * 2) / bh).toFixed(2))));
     const x = Math.round((sw - bw * zoom) / 2 - minX * zoom);
     const y = Math.round((sh - bh * zoom) / 2 - minY * zoom);
     setViewport({ x, y, zoom });
   }, [nodes]);
 
-  // Load saved canvas from cloud
   useEffect(() => {
     let alive = true;
     loadedOnceRef.current = false;
-    api
-      .getProjectCanvas(project.id)
-      .then((res) => {
-        if (!alive) return;
-        loadedOnceRef.current = true;
-        if (res.nodes.length === 0 && res.revision === 0) {
-          const starter = makeStarterMoodboard(project);
-          setNodes(starter.nodes);
-          setEdges(starter.edges);
-          setDirty(true);
-          window.requestAnimationFrame(() => fitToView(starter.nodes));
-        } else {
-          setNodes(res.nodes);
-          setEdges(res.edges);
-          setViewport(res.viewport || { x: 0, y: 0, zoom: 1 });
-          setRevision(res.revision);
-          setDirty(false);
+    setLoadState('loading');
+    api.getProjectCanvas(project.id).then((res) => {
+      if (!alive) return;
+      loadedOnceRef.current = true;
+      setLoadState('ready');
+      setRevision(res.revision);
+      setSaveError('');
+      conflictRef.current = false;
+      setConflict(false);
+      setSelectedIds([]);
+      // A page may have closed while a revisioned write was in progress.
+      let draft: { nodes: CanvasNode[]; edges: CanvasEdge[]; viewport: typeof viewport; baseRevision: number } | null = null;
+      try {
+        draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+      } catch { /* Storage is optional. */ }
+      if (draft && Number.isSafeInteger(draft.baseRevision) && Array.isArray(draft.nodes) && Array.isArray(draft.edges) && draft.viewport &&
+          (JSON.stringify(draft.nodes) !== JSON.stringify(res.nodes) || JSON.stringify(draft.edges) !== JSON.stringify(res.edges))) {
+        setNodes(draft.nodes);
+        setEdges(draft.edges);
+        setViewport(draft.viewport);
+        setDirty(true);
+        if (draft.baseRevision !== res.revision) {
+          setRevision(draft.baseRevision);
+          setConflict(true);
+          conflictRef.current = true;
         }
-      })
-      .catch(() => {
-        if (!alive) return;
-        loadedOnceRef.current = true;
+      } else if (!res.nodes.length && !res.revision) {
         const starter = makeStarterMoodboard(project);
         setNodes(starter.nodes);
         setEdges(starter.edges);
+        setDirty(true);
         window.requestAnimationFrame(() => fitToView(starter.nodes));
-      });
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.id]);
+      } else {
+        try { sessionStorage.removeItem(draftKey); } catch {}
+        setNodes(res.nodes);
+        setEdges(res.edges);
+        setViewport(res.viewport);
+        setDirty(false);
+      }
+    }).catch(() => { if (alive) setLoadState('failed'); });
+    return () => { alive = false; };
+  }, [project.id, draftKey, loadAttempt]);
 
-  // Sync cloud canvas automatically when other studios pin images to whiteboard (only when local state is clean)
   useEffect(() => {
-    if (!active || (syncSeq <= 0 && revisionRef.current === 0) || dirtyRef.current) return;
+    if (!active || !loadedOnceRef.current || dirtyRef.current || inFlight.current) return;
     let alive = true;
-    api
-      .getProjectCanvas(project.id)
-      .then((res) => {
-        if (!alive || dirtyRef.current) return;
-        if (res.revision > revisionRef.current && res.nodes.length > 0) {
-          setNodes(res.nodes);
-          setEdges(res.edges);
-          setRevision(res.revision);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
+    api.getProjectCanvas(project.id).then((res) => {
+      if (!alive || dirtyRef.current || res.revision <= revisionRef.current) return;
+      setNodes(res.nodes);
+      setEdges(res.edges);
+      setSelectedIds((ids) => ids.filter((id) => res.nodes.some((node) => node.id === id)));
+      setRevision(res.revision);
+      setHistoryPast([]);
+      setHistoryFuture([]);
+    }).catch(() => {});
+    return () => { alive = false; };
   }, [project.id, syncSeq, active]);
 
   const placeProjectImageOnBoard = (asset: Asset) => {
     const stage = stageRef.current;
     const sw = stage?.clientWidth || 720;
     const sh = stage?.clientHeight || 480;
-    const worldX = Math.round((sw / 2 - viewport.x) / Math.max(0.35, viewport.zoom) - 136);
-    const worldY = Math.round((sh / 2 - viewport.y) / Math.max(0.35, viewport.zoom) - 114);
+    const worldX = Math.round((sw / 2 - viewport.x) / viewport.zoom - 136);
+    const worldY = Math.round((sh / 2 - viewport.y) / viewport.zoom - 114);
     const nextNode: CanvasNode = {
       id: `n-img-${Date.now().toString(36)}`,
       type: 'image',
@@ -329,21 +348,26 @@ export function CanvasStudio({
       assetId: asset.id,
       imageUrl: asset.url,
     };
-    commitChange([...nodes, nextNode]);
-    setSelectedId(nextNode.id);
+    if (!commitChange([...nodes, nextNode])) return;
+    selectOne(nextNode.id);
     setAssetDrawerOpen(false);
     notify({ tone: 'success', title: `已将「${asset.name}」贴入白板中央` });
   };
 
   const commitChange = useCallback(
     (nextNodes: CanvasNode[], nextEdges: CanvasEdge[] = edges) => {
+      if (nextNodes.length > 300 || nextEdges.length > 500) {
+        notify({ tone: 'warning', title: '每张白板最多可放置 300 张卡片、500 条连线' });
+        return;
+      }
       setHistoryPast((prev) => [...prev.slice(-29), { nodes, edges }]);
       setHistoryFuture([]);
       setNodes(nextNodes);
       setEdges(nextEdges);
       setDirty(true);
+      return true;
     },
-    [nodes, edges],
+    [nodes, edges, notify],
   );
 
   const handleUndo = useCallback(() => {
@@ -366,71 +390,97 @@ export function CanvasStudio({
     setDirty(true);
   }, [historyFuture, nodes, edges]);
 
-  const handleSave = useCallback(async () => {
-    if (saving) return;
+  const handleSave = useCallback(async (silent = false) => {
+    if (!loadedOnceRef.current || inFlight.current || conflictRef.current || !dirtyRef.current) return;
+    const payload = { nodes, edges, viewport, baseRevision: revisionRef.current };
+    const request = api.saveProjectCanvas(project.id, payload);
+    inFlight.current = request;
     setSaving(true);
+    setSaveError('');
     try {
-      const res = await api.saveProjectCanvas(project.id, { nodes, edges, viewport });
+      const res = await request;
+      revisionRef.current = res.revision;
       setRevision(res.revision);
-      setDirty(false);
-      playChime('switch');
-      orbPlay('affirm');
-      notify({ tone: 'success', title: `白板已云端保存（v${res.revision} · ${nodes.length} 张卡片）` });
+      if (nodesRef.current === nodes && edgesRef.current === edges && viewportRef.current === viewport) {
+        setDirty(false);
+        dirtyRef.current = false;
+        try { sessionStorage.removeItem(draftKey); } catch {}
+      }
+      if (!silent) {
+        playChime('switch');
+        orbPlay('affirm');
+        notify({ tone: 'success', title: `白板已云端保存（v${res.revision} · ${nodes.length} 张卡片）` });
+      }
     } catch (err) {
-      notify({ tone: 'error', title: '保存白板失败', description: (err as Error).message });
+      if (err instanceof ApiError && err.status === 409) {
+        conflictRef.current = true;
+        setConflict(true);
+      } else setSaveError((err as Error).message || '白板保存失败');
     } finally {
+      inFlight.current = null;
       setSaving(false);
     }
-  }, [saving, project.id, nodes, edges, viewport, notify]);
+  }, [project.id, nodes, edges, viewport, notify, draftKey]);
 
-  // Debounced silent auto-save (2.2s after edits) so cards (including clearing board) are never lost
   useEffect(() => {
-    if (!loadedOnceRef.current || !dirty || saving) return;
-    let alive = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await api.saveProjectCanvas(project.id, { nodes, edges, viewport });
-        if (!alive) return;
-        setRevision(res.revision);
-        setDirty(false);
-      } catch {}
-    }, 2200);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [dirty, saving, project.id, nodes, edges, viewport]);
+    if (!loadedOnceRef.current || !dirty || saving || saveError || conflict) return;
+    const timer = window.setTimeout(() => void handleSave(true), 2200);
+    return () => window.clearTimeout(timer);
+  }, [dirty, saving, saveError, conflict, handleSave]);
 
-  // Best-effort flush on unmount / project switch / page unload so debounced canvas edits are never lost
   useEffect(() => {
-    const flushCanvasOnExit = (useKeepalive: boolean) => {
+    const flush = () => {
       if (!loadedOnceRef.current || !dirtyRef.current) return;
-      dirtyRef.current = false;
-      const pid = projectIdRef.current;
-      const payload = { nodes: nodesRef.current, edges: edgesRef.current, viewport: viewportRef.current };
-      if (useKeepalive && typeof fetch === 'function') {
-        fetch(`/api/projects/${encodeURIComponent(pid)}/canvas`, {
-          method: 'PUT',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-Moshu-Client': 'fusion-2' },
-          body: JSON.stringify(payload),
-          keepalive: true,
-        }).catch(() => {});
-      } else {
-        api.saveProjectCanvas(pid, payload).catch(() => {});
-      }
+      const payload = { nodes: nodesRef.current, edges: edgesRef.current, viewport: viewportRef.current,
+        baseRevision: revisionRef.current };
+      const body = JSON.stringify(payload);
+      try { sessionStorage.setItem(draftKey, body); } catch {}
+      if (conflictRef.current || inFlight.current) return;
+      void fetch(`/api/projects/${encodeURIComponent(project.id)}/canvas`, {
+        method: 'PUT', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'X-Moshu-Client': 'fusion-2' }, body,
+      }).then((response) => {
+        if (response.ok && sessionStorage.getItem(draftKey) === body) sessionStorage.removeItem(draftKey);
+      }).catch(() => {});
     };
-    const onBeforeUnload = () => flushCanvasOnExit(true);
-    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', flush);
     return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      flushCanvasOnExit(false);
+      window.removeEventListener('pagehide', flush);
+      flush();
     };
-  }, [project.id]);
+  }, [project.id, draftKey]);
+
+  const loadCloudVersion = async () => {
+    setSaving(true);
+    try {
+      const latest = await api.getProjectCanvas(project.id);
+      setHistoryPast((previous) => [...previous.slice(-29), { nodes: nodesRef.current, edges: edgesRef.current }]);
+      setHistoryFuture([]);
+      setNodes(latest.nodes);
+      setEdges(latest.edges);
+      setViewport(latest.viewport);
+      setRevision(latest.revision);
+      setSelectedIds([]);
+      setDirty(false);
+      setConflict(false);
+      conflictRef.current = false;
+      try { sessionStorage.removeItem(draftKey); } catch {}
+      notify({ tone: 'info', title: '已载入云端版本，点击撤销可找回本地编辑' });
+    } catch (err) {
+      notify({ tone: 'error', title: '云端白板加载失败', description: (err as Error).message });
+    } finally { setSaving(false); }
+  };
+
+  const removeSelection = useCallback(() => {
+    if (!selected.length) return;
+    commitChange(nodes.filter((node) => !selectedIds.includes(node.id)),
+      edges.filter((edge) => !selectedIds.includes(edge.from) && !selectedIds.includes(edge.to)));
+    setSelectedIds([]);
+  }, [selected, nodes, edges, selectedIds, commitChange]);
 
   // Keyboard shortcuts (Ctrl+S, Ctrl+Z, Ctrl+Shift+Z, Delete) — only when Canvas tab is active
   useEffect(() => {
-    if (!active) return;
+    if (!active || loadState !== 'ready' || assetDrawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -438,7 +488,19 @@ export function CanvasStudio({
         handleSave();
         return;
       }
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape') {
+        selectOne('');
+        setSelectMode(false);
+        setConnectMode(false);
+        setConnectFromId('');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedIds(nodes.map((node) => node.id));
+        return;
+      }
       if (e.key === '0') {
         e.preventDefault();
         fitToView();
@@ -451,17 +513,14 @@ export function CanvasStudio({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-        commitChange(
-          nodes.filter((n) => n.id !== selectedId),
-          edges.filter((ed) => ed.from !== selectedId && ed.to !== selectedId),
-        );
-        setSelectedId('');
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length) {
+        e.preventDefault();
+        removeSelection();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, handleSave, handleUndo, handleRedo, fitToView, selectedId, nodes, edges, commitChange]);
+  }, [active, loadState, assetDrawerOpen, handleSave, handleUndo, handleRedo, fitToView, nodes, selected, removeSelection]);
 
   const addCard = (type: CanvasNodeType) => {
     const id = `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -536,8 +595,8 @@ export function CanvasStudio({
                   text: '在此记录创意、脚本或交互构想…',
                   tone: 'amber',
                 };
-    commitChange(type === 'frame' ? [card, ...nodes] : [...nodes, card]);
-    setSelectedId(id);
+    if (!commitChange(type === 'frame' ? [card, ...nodes] : [...nodes, card])) return;
+    selectOne(id);
     playChime('pop');
   };
 
@@ -566,13 +625,17 @@ export function CanvasStudio({
     notify({ tone: 'info', title: '已按三列网格自动整理白板卡片' });
   };
 
-  // Drag card smoothly with 16px snap-to-grid (selects card EVEN when clicking inner inputs/textareas!)
   const startDragCard = (e: React.PointerEvent, node: CanvasNode) => {
-    if (!connectMode) {
-      setSelectedId(node.id);
-    }
-    if ((e.target as HTMLElement).closest('input, textarea, button, select')) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
+    if (!connectMode && (selectMode || e.shiftKey || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      setSelectedIds((ids) => ids.includes(node.id) ? ids.filter((id) => id !== node.id) : [...ids, node.id]);
+      return;
+    }
+    const editing = (e.target as HTMLElement).closest('input, textarea, button, select');
+    if (!connectMode && (editing || !selectedIds.includes(node.id))) selectOne(node.id);
+    if (editing && !connectMode) return;
 
     if (connectMode) {
       if (!connectFromId) {
@@ -590,85 +653,112 @@ export function CanvasStudio({
       return;
     }
 
-    setSelectedId(node.id);
     const startX = e.clientX;
     const startY = e.clientY;
-    const origX = node.x;
-    const origY = node.y;
-    const preDragSnapshot = { nodes, edges };
+    const moving = new Map((selectedIds.includes(node.id) ? selected : [node]).map((item) => [item.id, item]));
     let moved = false;
-    const snap = (v: number) => Math.round(v / 16) * 16;
-
-    const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / viewport.zoom;
-      const dy = (ev.clientY - startY) / viewport.zoom;
-      const nextX = snap(origX + dx);
-      const nextY = snap(origY + dy);
-      if (nextX !== origX || nextY !== origY) moved = true;
-      setNodes((prev) =>
-        prev.map((n) => (n.id === node.id ? { ...n, x: nextX, y: nextY } : n)),
-      );
+    const snap = (value: number) => Math.round(value / 16) * 16;
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== e.pointerId) return;
+      if (!moved && Math.hypot(event.clientX - startX, event.clientY - startY) < 3) return;
+      const dx = snap(node.x + (event.clientX - startX) / viewport.zoom) - node.x;
+      const dy = snap(node.y + (event.clientY - startY) / viewport.zoom) - node.y;
+      if (!moved && !dx && !dy) return;
+      moved = true;
+      setNodes((current) => current.map((item) => {
+        const original = moving.get(item.id);
+        return original ? { ...item, x: original.x + dx, y: original.y + dy } : item;
+      }));
       setDirty(true);
     };
-    const onUp = () => {
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerId !== e.pointerId) return;
       if (moved) {
-        setHistoryPast((prev) => [...prev.slice(-29), preDragSnapshot]);
+        setHistoryPast((prev) => [...prev.slice(-29), { nodes, edges }]);
         setHistoryFuture([]);
       }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  // Pan infinite stage background
   const startPanStage = (e: React.PointerEvent) => {
-    if (e.target !== stageRef.current && !(e.target as HTMLElement).dataset.canvasBg) return;
-    setSelectedId('');
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const ox = viewport.x;
-    const oy = viewport.y;
-    const onMove = (ev: PointerEvent) => {
-      setViewport((vp) => ({ ...vp, x: ox + (ev.clientX - startX), y: oy + (ev.clientY - startY) }));
+    if (e.button !== 0 || !e.isPrimary || !(e.target as HTMLElement).dataset.canvasBg) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const selecting = selectMode || e.shiftKey;
+    const startX = e.clientX - rect.left;
+    const startY = e.clientY - rect.top;
+    if (!e.shiftKey) selectOne('');
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== e.pointerId) return;
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      if (!selecting) {
+        setViewport({ ...viewport, x: viewport.x + x - startX, y: viewport.y + y - startY });
+        return;
+      }
+      const left = Math.min(startX, x);
+      const top = Math.min(startY, y);
+      const width = Math.abs(x - startX);
+      const height = Math.abs(y - startY);
+      setMarquee({ left, top, width, height });
+      const hits = nodes.filter((node) => {
+        const nx = node.x * viewport.zoom + viewport.x;
+        const ny = node.y * viewport.zoom + viewport.y;
+        return nx <= left + width && nx + node.w * viewport.zoom >= left &&
+          ny <= top + height && ny + node.h * viewport.zoom >= top;
+      }).map((node) => node.id);
+      setSelectedIds(e.shiftKey ? [...new Set([...selectedIds, ...hits])] : hits);
     };
-    const onUp = () => {
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerId !== e.pointerId) return;
+      setMarquee(undefined);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  // Export entire Moodboard to High-Res 2x PNG (ALL 5 card types + Bounding Box + Edge Arrows & Labels!)
+  // Fit the complete board or selection inside the chosen output ratio.
   const exportMoodboardPng = async () => {
     if (exportingPng) return;
-    if (nodes.length === 0) {
+    const cards = exportSelection ? selected : nodes;
+    if (cards.length === 0) {
       notify({ tone: 'warning', title: '当前白板为空，请先添加卡片后再导出 PNG' });
       return;
     }
     setExportingPng(true);
     try {
-      const minX = Math.min(...nodes.map((n) => n.x)) - 48;
-      const minY = Math.min(...nodes.map((n) => n.y)) - 48;
-      const maxX = Math.max(...nodes.map((n) => n.x + n.w)) + 48;
-      const maxY = Math.max(...nodes.map((n) => n.y + n.h)) + 48;
-      const W = Math.max(800, Math.min(4096, Math.ceil(maxX - minX)));
-      const H = Math.max(540, Math.min(4096, Math.ceil(maxY - minY)));
-      const dpr = W <= 2048 && H <= 2048 ? 2 : 1;
-
+      const left = Math.min(...cards.map((node) => node.x));
+      const top = Math.min(...cards.map((node) => node.y));
+      const width = Math.max(...cards.map((node) => node.x + node.w)) - left;
+      const height = Math.max(...cards.map((node) => node.y + node.h)) - top;
+      const [rx, ry] = ratio === 'auto' ? [width + 96, height + 96] : ratio.split(':').map(Number);
+      const units = Math.max((width + 96) / rx, (height + 96) / ry);
+      const W = rx * units;
+      const H = ry * units;
+      const minX = left - (W - width) / 2;
+      const minY = top - (H - height) / 2;
+      const scale = Math.min(2, 4096 / Math.max(W, H));
       const canvas = document.createElement('canvas');
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
+      const outputUnits = Math.max(1, Math.floor(units * scale));
+      canvas.width = ratio === 'auto' ? Math.max(1, Math.round(W * scale)) : rx * outputUnits;
+      canvas.height = ratio === 'auto' ? Math.max(1, Math.round(H * scale)) : ry * outputUnits;
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-      ctx.scale(dpr, dpr);
+      if (!ctx) throw new Error('暂时无法创建画布');
+      ctx.scale(canvas.width / W, canvas.height / H);
 
       // Preload all image cards cleanly
       const loadedImages = new Map<string, HTMLImageElement>();
       await Promise.all(
-        nodes
+        cards
           .filter((n) => n.type === 'image' && n.imageUrl)
           .map(
             (n) =>
@@ -689,15 +779,16 @@ export function CanvasStudio({
       ctx.fillStyle = '#f5f7f5';
       ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = 'rgba(16,25,22,0.12)';
-      for (let gx = 20; gx < W; gx += 24) {
-        for (let gy = 20; gy < H; gy += 24) {
+      const spacing = Math.max(24, Math.max(W, H) / 200);
+      for (let gx = 20; gx < W; gx += spacing) {
+        for (let gy = 20; gy < H; gy += spacing) {
           ctx.fillRect(gx, gy, 1.5, 1.5);
         }
       }
 
       const orderedNodes = [
-        ...nodes.filter((n) => n.type === 'frame'),
-        ...nodes.filter((n) => n.type !== 'frame'),
+        ...cards.filter((n) => n.type === 'frame'),
+        ...cards.filter((n) => n.type !== 'frame'),
       ];
 
       // Draw cards (frames behind regular cards)
@@ -715,6 +806,7 @@ export function CanvasStudio({
         ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.clip();
 
         // Title
         ctx.fillStyle = t.ink;
@@ -746,7 +838,7 @@ export function CanvasStudio({
           const boxX = x + 14;
           const boxY = y + 44;
           const boxW = n.w - 28;
-          const boxH = Math.max(96, n.h - 58);
+          const boxH = n.h - 58;
           ctx.save();
           ctx.beginPath();
           ctx.roundRect(boxX, boxY, boxW, boxH, 10);
@@ -793,8 +885,8 @@ export function CanvasStudio({
 
       // Draw edges + arrowheads + label pills above cards for total clarity
       for (const ed of edges) {
-        const a = nodes.find((n) => n.id === ed.from);
-        const b = nodes.find((n) => n.id === ed.to);
+        const a = cards.find((n) => n.id === ed.from);
+        const b = cards.find((n) => n.id === ed.to);
         if (!a || !b) continue;
         const x1 = a.x - minX + a.w;
         const y1 = a.y - minY + a.h / 2;
@@ -843,21 +935,25 @@ export function CanvasStudio({
       const dlUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = dlUrl;
-      link.download = 'gdai-moodboard.png';
+      link.download = exportSelection ? 'gdai-selection.png' : 'gdai-moodboard.png';
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
-      api
-        .uploadBlob(project.id, blob, `gdai-moodboard-${Date.now().toString().slice(-4)}.png`)
-        .then(() => onRefresh())
-        .catch(() => {});
+      const missing = cards.filter((node) => node.type === 'image' && node.imageUrl && !loadedImages.has(node.id));
+      try {
+        await api.uploadBlob(project.id, blob, `${exportSelection ? '白板选区' : '灵感白板'}-${Date.now()}.png`);
+        await onRefresh();
+      } catch (err) {
+        notify({ tone: 'warning', title: 'PNG 已下载，项目归档失败', description: (err as Error).message });
+        return;
+      }
       playChime('success');
       orbPlay('bounce');
       notify({
-        tone: 'success',
-        title: `高清白板情绪板已下载（${W}×${H} · ${nodes.length} 张卡片）`,
-        description: 'gdai-moodboard.png 已保存到本地并同步归档至项目资产库',
+        tone: missing.length ? 'warning' : 'success',
+        title: `高清白板情绪板已下载（${canvas.width}×${canvas.height} · ${cards.length} 张卡片）`,
+        description: missing.length ? `${missing.length} 张图片加载失败，导出时保留了空位` : '已同步至项目资产库',
       });
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
@@ -866,7 +962,6 @@ export function CanvasStudio({
     }
   };
 
-  const selectedNode = nodes.find((n) => n.id === selectedId) || null;
 
   const handleBrainstormCards = () => {
     const baseMaxX = nodes.length ? Math.max(...nodes.map((n) => n.x + n.w)) + 44 : 40;
@@ -914,8 +1009,8 @@ export function CanvasStudio({
       ...edges,
       { id: `e-idea-${stamp}`, from: fresh[0].id, to: fresh[2].id, label: '视觉落地' },
     ];
-    commitChange(nextNodes, nextEdges);
-    setSelectedId(fresh[0].id);
+    if (!commitChange(nextNodes, nextEdges)) return;
+    selectOne(fresh[0].id);
     window.requestAnimationFrame(() => fitToView(nextNodes));
     orbPlay('sparkle');
     playChime('pop');
@@ -923,7 +1018,8 @@ export function CanvasStudio({
   };
 
   const sendCanvasToStudio = (target: 'image' | 'code', focusNode?: CanvasNode | null) => {
-    const paletteHexes = nodes
+    const sourceNodes = selected.length ? selected : nodes;
+    const paletteHexes = sourceNodes
       .filter((n) => n.type === 'palette' && n.colors?.length)
       .flatMap((n) => n.colors || [])
       .slice(0, 6);
@@ -936,7 +1032,7 @@ export function CanvasStudio({
         ]
           .filter(Boolean)
           .join('，')
-      : nodes
+      : sourceNodes
           .filter((n) => n.type === 'note' || n.type === 'frame')
           .slice(0, 4)
           .map((n) => `${n.title}：${n.text}`)
@@ -946,20 +1042,42 @@ export function CanvasStudio({
       target === 'image'
         ? `高级商业视觉海报，主题「${project.title}」。${sourceText || '东方瓷釉与磨砂果冻质感，留白考究，自然光影'}${colorHint}`
         : `请根据以下灵感白板内容，为「${project.title}」生成一个高级感、支持明暗主题与顺滑交互的单页展示网站：\n${sourceText || project.title}${colorHint}`;
-    setStudioHandoff({ projectId: project.id, target, prompt: prompt.slice(0, 2000) });
+    const assetIds = sourceNodes.flatMap((node) => node.assetId ? [node.assetId] : []).slice(0, 16);
+    setStudioHandoff({ projectId: project.id, source: 'canvas', target, prompt: prompt.slice(0, 2000), assetIds });
     orbPlay('magic');
     notify({
       tone: 'success',
       title: target === 'image' ? '已带入白板灵感前往图像暗房' : '已带入白板灵感前往编程 IDE',
     });
-    navigate({ page: 'studio', projectId: project.id, studio: target });
+    navigate(studioPath(project.id, target));
   };
 
+  if (loadState !== 'ready') return (
+    <div className="gd-canvas-message" role="status">
+      {loadState === 'loading' ? '正在加载白板…' : <>白板加载失败
+        <Button size="sm" variant="secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>重新加载</Button>
+      </>}
+    </div>
+  );
+
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      {/* Unified Compact Whiteboard Toolbar */}
+    <div className="gd-canvas" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      {(conflict || saveError) && <div className="gd-canvas-message" role="alert">
+        {conflict ? <>
+          云端白板有更新。载入后可撤销以找回本地编辑。
+          <Button size="sm" variant="secondary" disabled={saving} onClick={loadCloudVersion}>载入云端版本</Button>
+        </> : <>
+          {saveError}
+          <Button size="sm" variant="secondary" disabled={saving} onClick={() => handleSave()}>重试保存</Button>
+        </>}
+      </div>}
       <div className="ms-wf-toolbar ms-canvas-toolbar" tabIndex={0} role="toolbar" aria-label="灵感白板工具栏">
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <Button size="sm" variant={selectMode ? 'primary' : 'secondary'} aria-pressed={selectMode}
+            title="点选多张卡片，或在空白处拖动框选。也可按住 Shift 操作。"
+            onClick={() => { setSelectMode((value) => !value); setConnectMode(false); setConnectFromId(''); }}>
+            <SquareDashedMousePointer size={14} />{selectMode ? '结束框选' : '框选'}
+          </Button>
           <Button size="sm" variant="primary" onClick={handleBrainstormCards}>
             <Sparkles size={14} /> 小果冻出点子
           </Button>
@@ -993,6 +1111,7 @@ export function CanvasStudio({
             size="sm"
             variant={connectMode ? 'primary' : 'secondary'}
             onClick={() => {
+              setSelectMode(false);
               setConnectMode((v) => !v);
               setConnectFromId('');
             }}
@@ -1035,13 +1154,22 @@ export function CanvasStudio({
             <option value="moodboard">品牌视觉情绪板</option>
             <option value="arch">产品架构路线图</option>
           </select>
-          <Button size="sm" variant="secondary" disabled={exportingPng} onClick={exportMoodboardPng}>
+          <select className="ms-select" aria-label="导出范围" value={exportSelection ? 'selected' : 'all'}
+            onChange={(event) => setExportArea(event.target.value === 'all' ? 'all' : 'selected')}>
+            <option value="all">整张白板</option>
+            <option value="selected" disabled={!selected.length}>选区（{selected.length}）</option>
+          </select>
+          <select className="ms-select" aria-label="导出比例" value={ratio} onChange={(event) => setRatio(event.target.value)}>
+            <option value="auto">原始比例</option>
+            {['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'].map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+          <Button size="sm" variant="secondary" disabled={exportingPng || !nodes.length} onClick={exportMoodboardPng}>
             <Download size={14} /> {exportingPng ? '导出中…' : '导出 PNG'}
           </Button>
           {!dirty && revision > 0 && !saving ? (
             <Badge tone="success">已云端同步 v{revision}</Badge>
           ) : (
-            <Button size="sm" variant="primary" disabled={saving} onClick={handleSave}>
+            <Button size="sm" variant="primary" disabled={saving || conflict} onClick={() => handleSave()}>
               <Save size={14} /> {saving ? '保存中…' : '保存白板'}
             </Button>
           )}
@@ -1077,10 +1205,11 @@ export function CanvasStudio({
       </Modal>
 
       {/* Main Infinite Canvas + Context-Aware Right Property Inspector (auto-hides when nothing selected!) */}
-      <div className={`ms-wf-body ${!selectedNode ? 'is-simple' : ''}`}>
+      <div className={`ms-wf-body ${!selectedNode || selectMode || marquee ? 'is-simple' : ''}`}>
         <div
           ref={stageRef}
           data-canvas-bg="1"
+          data-selecting={selectMode || connectMode}
           onPointerDown={startPanStage}
           onWheel={(e) => {
             if (!e.ctrlKey && Math.abs(e.deltaY) < 4) return;
@@ -1093,10 +1222,10 @@ export function CanvasStudio({
           style={{
             position: 'relative',
             flex: 1,
-            minHeight: 420,
+            minHeight: 0,
             overflow: 'hidden',
             touchAction: 'none',
-            cursor: connectMode ? 'crosshair' : 'grab',
+            cursor: connectMode || selectMode ? 'crosshair' : 'grab',
             backgroundColor: 'var(--bg-canvas)',
             backgroundImage: 'radial-gradient(var(--border-strong) 1.15px, transparent 1.15px)',
             backgroundSize: `${Math.round(24 * viewport.zoom)}px ${Math.round(24 * viewport.zoom)}px`,
@@ -1170,11 +1299,13 @@ export function CanvasStudio({
             {/* Interactive Cards */}
             {nodes.map((node) => {
               const tone = TONE_STYLES[node.tone] || TONE_STYLES.porcelain;
-              const isSelected = node.id === selectedId || node.id === connectFromId;
+              const isSelected = selectedIds.includes(node.id) || node.id === connectFromId;
               const isFrame = node.type === 'frame';
               return (
                 <div
                   key={node.id}
+                  data-canvas-card={node.id}
+                  data-selected={isSelected}
                   onPointerDown={(e) => startDragCard(e, node)}
                   style={{
                     position: 'absolute',
@@ -1182,6 +1313,7 @@ export function CanvasStudio({
                     top: node.y,
                     width: node.w,
                     minHeight: node.h,
+                    userSelect: selectMode ? 'none' : undefined,
                     zIndex: isFrame ? 1 : isSelected ? 20 : 10,
                     background: isFrame ? `color-mix(in srgb, ${tone.bg} 48%, transparent)` : tone.bg,
                     color: tone.ink,
@@ -1192,13 +1324,14 @@ export function CanvasStudio({
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
-                    cursor: connectMode ? 'crosshair' : 'move',
+                    cursor: connectMode || selectMode ? 'crosshair' : 'move',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <input
                       value={node.title}
                       aria-label="卡片标题"
+                      maxLength={120}
                       onChange={(e) => updateNode(node.id, { title: e.target.value })}
                       style={{
                         border: 'none',
@@ -1217,6 +1350,7 @@ export function CanvasStudio({
                     <textarea
                       value={node.text}
                       aria-label="便签正文"
+                      maxLength={4000}
                       onChange={(e) => updateNode(node.id, { text: e.target.value })}
                       style={{
                         flex: 1,
@@ -1322,6 +1456,7 @@ export function CanvasStudio({
                       <Button
                         size="sm"
                         variant="ghost"
+                        disabled={(node.items?.length || 0) >= 24}
                         onClick={(e) => {
                           e.stopPropagation();
                           updateNode(node.id, {
@@ -1338,6 +1473,14 @@ export function CanvasStudio({
             })}
           </div>
 
+          {marquee && <div aria-hidden="true" className="gd-canvas-marquee" style={marquee} />}
+          {(selectMode || selected.length > 1) && <div className="gd-canvas-selection ms-card">
+            <span>已选 {selected.length} 张</span>
+            <Button size="sm" variant="ghost" onClick={() => setSelectedIds(nodes.map((node) => node.id))}>全选</Button>
+            <Button size="sm" variant="ghost" disabled={!selected.length} onClick={() => fitToView(selected)}>聚焦</Button>
+            <Button size="icon" variant="ghost" disabled={!selected.length} aria-label="删除选中卡片" onClick={removeSelection}><Trash2 size={15} /></Button>
+            <Button size="icon" variant="ghost" aria-label="取消选择" onClick={() => { setSelectMode(false); selectOne(''); }}><X size={15} /></Button>
+          </div>}
           {/* Floating Bottom-Left Zoom & Fit HUD */}
           <div
             className="ms-card"
@@ -1369,7 +1512,7 @@ export function CanvasStudio({
         </div>
 
         {/* Context-Aware Right Property Inspector (Only shown when a card is selected) */}
-        {selectedNode && (
+        {selectedNode && !selectMode && !marquee && (
         <aside
           className="ms-canvas-inspector"
           aria-label="白板卡片属性检查器"
@@ -1390,13 +1533,7 @@ export function CanvasStudio({
                     size="icon"
                     variant="ghost"
                     aria-label="删除选中卡片"
-                    onClick={() => {
-                      commitChange(
-                        nodes.filter((n) => n.id !== selectedNode.id),
-                        edges.filter((ed) => ed.from !== selectedNode.id && ed.to !== selectedNode.id),
-                      );
-                      setSelectedId('');
-                    }}
+                    onClick={removeSelection}
                   >
                     <Trash2 size={15} style={{ color: 'var(--danger)' }} />
                   </Button>
@@ -1404,7 +1541,7 @@ export function CanvasStudio({
                     size="icon"
                     variant="ghost"
                     aria-label="收起属性面板"
-                    onClick={() => setSelectedId('')}
+                    onClick={() => selectOne('')}
                   >
                     <X size={15} />
                   </Button>
@@ -1487,7 +1624,7 @@ export function CanvasStudio({
               )}
 
               <div className="ms-hint" style={{ fontSize: '0.78rem' }}>
-                提示：拖拽卡片自动对齐 16px 网格；修改后 2 秒自动云端保存，按 Ctrl+Z 撤销。
+                按住 Shift 可多选或框选。拖拽时自动对齐 16 px 网格，按 Ctrl+Z 撤销。
               </div>
         </aside>
         )}

@@ -1,0 +1,23 @@
+.speech-captions, .speech-editor, .speech-sequence { display: grid; gap: 14px; min-width: 0; }
+.speech-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.speech-problem, .speech-quote { padding: 10px 12px; font-size: .9rem; line-height: 1.6; border-radius: var(--radius-sm); background: var(--warning-soft); color: var(--warning); }
+.speech-quote { background: var(--brand-soft); color: var(--brand); }
+.speech-caption-list { max-height: 54dvh; overflow-y: auto; scrollbar-width: thin; }
+.speech-caption { padding: 12px; border-bottom: 1px solid var(--border-hairline); border-left: 3px solid transparent; }
+.speech-caption.is-current { background: var(--brand-soft); border-left-color: var(--brand); }
+.speech-caption-fields, .speech-edit-fields { display: grid; gap: 12px; padding: 0; margin: 10px 0 0; border: none; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.speech-caption-fields { grid-template-columns: minmax(88px, .7fr) minmax(88px, .7fr) minmax(120px, 2fr); }
+.speech-caption-fields label, .speech-edit-fields label { display: grid; align-content: start; gap: 5px; font-size: .84rem; color: var(--ink-muted); }
+.speech-caption-fields input, .speech-edit-fields input { min-width: 0; width: 100%; font-variant-numeric: tabular-nums; accent-color: var(--brand); }
+.speech-caption-fields textarea { min-height: 66px; padding: 8px; }
+.speech-clip-wave { height: 118px; display: flex; align-items: center; gap: 1px; border-radius: var(--radius-md); background: var(--bg-subtle); padding: 12px; overflow: hidden; }
+.speech-clip-wave > * { flex: 1; min-height: 2px; background: var(--border-strong); border-radius: 2px; }
+.speech-clip-wave .is-selected { background: var(--brand); }
+.speech-editor audio { width: 100%; min-width: 0; }
+@media (max-width: 700px) {
+  .speech-caption { padding: 10px 6px; }
+  .speech-caption-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .speech-caption-fields textarea { grid-column: 1 / -1; }
+  .speech-sequence > * { min-width: 0; max-width: 100%; }
+  .speech-row > * { max-width: 100%; }
+}

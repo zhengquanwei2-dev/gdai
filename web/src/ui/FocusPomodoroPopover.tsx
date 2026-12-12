@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Music, Pause, Play, RotateCcw, Timer } from 'lucide-react';
 import { playChime } from '../core/sound';
 import { readBrandStorage, writeBrandStorage } from '../core/storage';
-import { type AccentPalette, useTheme, useToast } from '../core/store';
+import { type AccentPalette, useAudioControl, useTheme, useToast } from '../core/store';
 import { Badge, Button } from './Primitives';
 import { Modal } from './Modal';
 import { LiveSoundscapePlayer, SOUNDSCAPE_PRESETS, type SoundscapePresetId } from '../studios/speech/AudioSynthEngine';
@@ -24,6 +24,8 @@ const QUICK_ACCENTS: Array<{ id: AccentPalette; color: string; name: string }> =
 
 export function usePomodoroController() {
   const { notify } = useToast();
+  const { playing } = useAudioControl();
+  const bgmVolume = playing ? 0.055 : 0.22;
 
   const [open, setOpen] = useState(false);
   const [totalSec, setTotalSec] = useState(25 * 60);
@@ -41,6 +43,10 @@ export function usePomodoroController() {
   });
 
   const bgmRef = useRef<LiveSoundscapePlayer | null>(null);
+
+  useEffect(() => {
+    bgmRef.current?.setVolume(bgmVolume);
+  }, [bgmVolume]);
 
   useEffect(() => {
     if (!running) return;
@@ -73,7 +79,7 @@ export function usePomodoroController() {
       setBgmOn(false);
     } else {
       if (!bgmRef.current) bgmRef.current = new LiveSoundscapePlayer();
-      bgmRef.current.start(bgmPreset, 0.22);
+      bgmRef.current.start(bgmPreset, bgmVolume);
       setBgmOn(true);
     }
   };
@@ -82,7 +88,7 @@ export function usePomodoroController() {
     setBgmPreset(presetId);
     if (bgmOn) {
       if (!bgmRef.current) bgmRef.current = new LiveSoundscapePlayer();
-      bgmRef.current.start(presetId, 0.22);
+      bgmRef.current.start(presetId, bgmVolume);
     }
   };
 

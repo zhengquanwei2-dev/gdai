@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Konva from 'konva';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Brush,
   Check,
   Clock,
@@ -15,6 +15,7 @@ import {
   Lock,
   MessageSquare,
   Palette,
+  Redo2,
   RotateCcw,
   Save,
   Settings,
@@ -24,13 +25,15 @@ import {
   Trash2,
   Unlock,
   Upload,
+  Workflow,
   X,
 } from 'lucide-react';
 import { api } from '../../core/api';
+import { CreditQuote, useCreditQuote } from '../../core/billing';
 import { copyText } from '../../core/clipboard';
 import { usePersistentDraft } from '../../core/draftStore';
 import { playChime } from '../../core/sound';
-import { useActiveTasks, useAuth, useCapabilities, useToast } from '../../core/store';
+import { useActiveTasks, useAuth, useBilling, useCapabilities, useToast } from '../../core/store';
 import { useRouter } from '../../core/router';
 import type { Asset, ProjectDetail } from '../../core/types';
 import { Badge, Button, SegmentedTabs } from '../../ui/Primitives';
@@ -44,7 +47,9 @@ import {
 } from './ImageProTools';
 import { StudioTaskMonitor, classifyTaskStudio, isTaskActive, isTaskFailedState } from '../StudioTaskMonitor';
 import { StudioModelPicker } from '../StudioModelPicker';
-import { consumeStudioHandoff, pinAssetToProjectCanvas, setStudioHandoff } from '../studioHandoff';
+import { consumeStudioHandoff, pinAssetToProjectCanvas, setStudioHandoff, studioPath } from '../studioHandoff';
+import { ImagePresets, isArtwork, isReference, MASK_INSTRUCTION, RATIOS, ReferencePicker, styledPrompt, STYLE_CHIPS } from './ImageControls';
+import { asPng, drawSelection, gradeImage, ImageMask, type StrokeRecord } from './ImageMask';
 import { orbPlay, orbStartListening } from '../../orb/orbBridge';
 import { InlineOrbAvatar } from '../../orb/InlineOrbAvatar';
 import { CloverStarLoader } from '../../ui/CloverStarLoader';
@@ -65,17 +70,6 @@ const NEGATIVE_PRESETS = [
   { label: '过曝/噪点', text: '过曝，噪点，色斑，伪影，过饱和' },
 ];
 
-const RATIOS = [
-  { id: '1:1', label: '1:1 方图', w: 1024, h: 1024, iconW: 12, iconH: 12 },
-  { id: '3:4', label: '3:4 竖版', w: 896, h: 1152, iconW: 11, iconH: 14 },
-  { id: '4:3', label: '4:3 横版', w: 1152, h: 896, iconW: 14, iconH: 11 },
-  { id: '16:9', label: '16:9 电影', w: 1344, h: 768, iconW: 16, iconH: 9 },
-  { id: '9:16', label: '9:16 海报', w: 768, h: 1344, iconW: 9, iconH: 15 },
-  { id: '3:2', label: '3:2 摄影', w: 1216, h: 832, iconW: 15, iconH: 10 },
-  { id: '2:3', label: '2:3 书封', w: 832, h: 1216, iconW: 10, iconH: 15 },
-  { id: '21:9', label: '21:9 电影宽屏', w: 1536, h: 640, iconW: 17, iconH: 8 },
-];
-
 interface ImageAssetParams {
   prompt?: string;
   negativePrompt?: string;
@@ -83,6 +77,7 @@ interface ImageAssetParams {
   ratioId?: string;
   styleLabel?: string;
   quantity?: number;
+  references?: string[];
 }
 
 function matchRatioIdFromDims(w?: number, h?: number): string | undefined {
@@ -120,19 +115,7 @@ function savePromptHistory(items: string[]): void {
   } catch {}
 }
 
-const STYLE_CHIPS = [
-  { label: '宋瓷留白', text: '东方宋代雅瓷美学，柔和自然窗光，大量留白，克制低饱和釉色，商业静物摄影' },
-  { label: '杂志大片', text: '高端时尚杂志封面光影，中画幅细腻质感，高级建筑几何背景，景深克制' },
-  { label: '电影剧照', text: '35mm 柯达胶片颗粒，青金双色轮廓光，宽银幕电影叙事氛围，柔焦远景' },
-  { label: '新中式空间', text: '宋式极简原木茶室建筑室内摄影，宣纸格栅透出柔和晨光，空气静谧通透' },
-  { label: '产品棚拍', text: '极简无影棚商业产品广告摄影，柔和漫反射高光，材质纹理清晰锐利' },
-];
-
-interface StrokeRecord {
-  tool: 'brush' | 'eraser';
-  size: number;
-  points: number[];
-}
+const ORIGINAL_GRADE = { brightness: 100, contrast: 100, saturate: 100, sepia: 0 };
 
 export function ImageStudio({
   project,
@@ -150,8 +133,9 @@ export function ImageStudio({
   const { user } = useAuth();
   const { capabilitiesHealth } = useCapabilities();
   const { refreshTasks } = useActiveTasks();
+  const { refreshBilling } = useBilling();
   const images = useMemo(
-    () => project.assets.filter((a) => a.mime.startsWith('image/')),
+    () => project.assets.filter(isArtwork),
     [project.assets],
   );
 
@@ -163,23 +147,29 @@ export function ImageStudio({
   const [ratio, setRatio] = useState('1:1');
   const [selectedStyle, setSelectedStyle] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
+  const quote = useCreditQuote('image', quantity);
   const [seed, setSeed] = useState('');
   const [lockSeed, setLockSeed] = useState(false);
   const [stageBg, setStageBg] = useState<'gallery' | 'darkroom' | 'checker'>('gallery');
-  const [selectedAssetId, setSelectedAssetId] = useState<string>(() => images[0]?.id || '');
+  const [selectedAssetId, setSelectedAssetId] = useState<string>(() => images.at(-1)?.id || '');
   const [compareMode, setCompareMode] = useState(false);
+  const [beforeId, setBeforeId] = useState('');
   const [batchGridMode, setBatchGridMode] = useState(false);
-  const [useReference, setUseReference] = useState(false);
+  const [referenceIds, setReferenceIds] = useState<string[]>([]);
+  const references = useMemo(() => referenceIds
+    .map((id) => images.find((img) => img.id === id))
+    .filter((asset): asset is Asset => Boolean(asset && isReference(asset))), [images, referenceIds]);
+  const [uploading, setUploading] = useState(false);
   const [tool, setTool] = useState<'brush' | 'eraser'>('brush');
   const [brushSize, setBrushSize] = useState(28);
-  const toolRef = useRef(tool);
-  toolRef.current = tool;
-  const brushSizeRef = useRef(brushSize);
-  brushSizeRef.current = brushSize;
   const [strokes, setStrokes] = useState<StrokeRecord[]>([]);
+  const [undone, setUndone] = useState<StrokeRecord[]>([]);
+  const [localGrade, setLocalGrade] = useState(false);
+  const [gradePreview, setGradePreview] = useState('');
+  const [gradeError, setGradeError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // Real-time Color Grading + Palette Extractor + Poster Studio state
-  const [grade, setGrade] = useState({ brightness: 100, contrast: 100, saturate: 100, sepia: 0 });
+  const [grade, setGrade] = useState(ORIGINAL_GRADE);
   const [bakingGrade, setBakingGrade] = useState(false);
   const [palette, setPalette] = useState<string[]>([]);
   const [posterTheme, setPosterTheme] = useState<'gallery' | 'rice' | 'obsidian'>('gallery');
@@ -189,6 +179,7 @@ export function ImageStudio({
   const [exportingPoster, setExportingPoster] = useState(false);
   const [creatingDemoArt, setCreatingDemoArt] = useState(false);
   const [exportingSheet, setExportingSheet] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [activeDims, setActiveDims] = useState<{ w: number; h: number } | null>(null);
   const [pinningToCanvas, setPinningToCanvas] = useState(false);
   const [settingCoverId, setSettingCoverId] = useState<string | null>(null);
@@ -217,6 +208,7 @@ export function ImageStudio({
       const meta = (img.metadata || {}) as Record<string, unknown>;
       const linkedTask = taskByAssetId.get(img.id);
       const req = (linkedTask?.imageRequest || {}) as Record<string, unknown>;
+      const editor = (req.editor || {}) as Record<string, unknown>;
       const msgContent = linkedTask ? userMsgByTaskId.get(linkedTask.id) : undefined;
 
       const metaPrompt = [meta.prompt, meta.positivePrompt, meta.userPrompt, meta.text].find(
@@ -224,7 +216,8 @@ export function ImageStudio({
       );
       const reqPrompt = typeof req.prompt === 'string' && req.prompt.trim().length > 0 ? req.prompt.trim() : undefined;
       const msgPrompt = msgContent ? msgContent.split('\n负向排除：')[0].trim() : undefined;
-      const resolvedPrompt = metaPrompt?.trim() || reqPrompt || (msgPrompt || undefined);
+      const fullPrompt = metaPrompt?.trim() || reqPrompt || msgPrompt;
+      const resolvedPrompt = fullPrompt?.split('\n负向排除：')[0].replace(MASK_INSTRUCTION, '').trim();
 
       const metaNeg = [meta.negativePrompt, meta.negative_prompt, req.negativePrompt].find(
         (v): v is string => typeof v === 'string' && v.trim().length > 0,
@@ -233,9 +226,9 @@ export function ImageStudio({
         msgContent && msgContent.includes('\n负向排除：')
           ? msgContent.split('\n负向排除：').slice(1).join('\n负向排除：').trim()
           : undefined;
-      const resolvedNeg = metaNeg?.trim() || (msgNeg || undefined);
+      const resolvedNeg = metaNeg?.trim() || msgNeg || fullPrompt?.split('\n负向排除：')[1]?.trim();
 
-      const rawSeed = meta.seed ?? req.seed;
+      const rawSeed = meta.seed ?? req.seed ?? editor.seed;
       const resolvedSeed =
         typeof rawSeed === 'number' && Number.isFinite(rawSeed)
           ? String(rawSeed)
@@ -243,14 +236,14 @@ export function ImageStudio({
             ? rawSeed.trim()
             : undefined;
 
-      const explicitRatio = [meta.ratio, meta.aspectRatio, req.ratio, req.aspectRatio].find(
+      const explicitRatio = [editor.aspectRatio, meta.ratio, meta.aspectRatio, req.ratio, req.aspectRatio].find(
         (v): v is string => typeof v === 'string' && validRatioIds.has(v.trim()),
       );
       const numW = Number(meta.width ?? req.width);
       const numH = Number(meta.height ?? req.height);
       const resolvedRatio = explicitRatio?.trim() || matchRatioIdFromDims(numW, numH);
 
-      const explicitStyle = [meta.stylePreset, meta.style, req.stylePreset, req.style].find(
+      const explicitStyle = [editor.style, meta.stylePreset, meta.style, req.stylePreset, req.style].find(
         (v): v is string => typeof v === 'string' && STYLE_CHIPS.some((sc) => sc.label === v.trim()),
       );
       const detectedStyle =
@@ -268,6 +261,7 @@ export function ImageStudio({
           ratioId: resolvedRatio,
           styleLabel: detectedStyle,
           quantity: resolvedQty,
+          references: linkedTask?.imageRequest?.references,
         });
       }
     }
@@ -298,9 +292,10 @@ export function ImageStudio({
 
   // Keyboard gallery navigation (← / → switch image, Space toggles A/B compare, Esc exits compare/grid)
   useEffect(() => {
-    if (!active || images.length === 0) return;
+    if (!active || images.length === 0 || sideBySideOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
+      if (e.defaultPrevented || el?.closest('[role="slider"], [role="tablist"], [role="dialog"]')) return;
       if (
         el &&
         (el.tagName === 'INPUT' ||
@@ -311,13 +306,11 @@ export function ImageStudio({
         return;
       }
       if ((e.code === 'Space' || e.key === ' ') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (images.length >= 2 && !sideBySideOpen) {
+        if (el?.closest('button, a, label')) return;
+        if (images.length >= 2 && mode !== 'grade' && mode !== 'poster') {
           e.preventDefault();
-          setCompareMode((prev) => {
-            const next = !prev;
-            if (next) setBatchGridMode(false);
-            return next;
-          });
+          setCompareMode((prev) => !prev);
+          setBatchGridMode(false);
         }
         return;
       }
@@ -335,18 +328,31 @@ export function ImageStudio({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, images, selectedAssetId, compareMode, batchGridMode, sideBySideOpen]);
+  }, [active, images, selectedAssetId, compareMode, batchGridMode, sideBySideOpen, mode]);
 
   // Consume cross-studio handoff whenever ImageStudio mounts OR becomes active again
   useEffect(() => {
     if (!active) return;
     const handoff = consumeStudioHandoff(project.id, 'image');
+    if (!handoff) return;
+    setMode('generate');
+    setCompareMode(false);
+    setBatchGridMode(false);
+    setMobilePane('controls');
+    const ids = handoff.assetIds ?? (handoff.assetId ? [handoff.assetId] : []);
+    setReferenceIds([...new Set(ids)].slice(0, 16));
+    if (handoff.source === 'image') {
+      const query = new URLSearchParams(window.location.search);
+      const targetRatio = RATIOS.find((r) => r.id === query.get('ratio'));
+      if (targetRatio) setRatio(targetRatio.id);
+      setSelectedStyle(STYLE_CHIPS.find((s) => s.label === query.get('style'))?.label || null);
+    }
     if (handoff?.assetId) {
       setSelectedAssetId(handoff.assetId);
       setBatchGridMode(false);
     }
-    if (handoff?.prompt?.trim()) {
-      setPrompt(handoff.prompt.trim());
+    if (typeof handoff.prompt === 'string') {
+      setPrompt(handoff.prompt);
     }
   }, [project.id, active, setPrompt]);
 
@@ -356,10 +362,13 @@ export function ImageStudio({
     const newcomers = images.filter((i) => !known.has(i.id));
     if (newcomers.length > 0) {
       const latest = newcomers[newcomers.length - 1];
-      setSelectedAssetId(latest.id);
+      if (!uploading && (!strokes.length || mode === 'generate')) {
+        setSelectedAssetId(latest.id);
+        setBeforeId('');
+      }
       for (const n of newcomers) known.add(n.id);
     }
-  }, [images, syncSeq]);
+  }, [images, syncSeq, uploading, strokes.length, mode]);
 
   const imageTasks = useMemo(
     () =>
@@ -384,16 +393,8 @@ export function ImageStudio({
     else navigate({ page: 'settings', section: 'byok' });
   };
 
-  const filterCss = `brightness(${grade.brightness}%) contrast(${grade.contrast}%) saturate(${grade.saturate}%) sepia(${grade.sepia}%)`;
   const isGraded =
     grade.brightness !== 100 || grade.contrast !== 100 || grade.saturate !== 100 || grade.sepia !== 0;
-
-  const stageWrapRef = useRef<HTMLDivElement | null>(null);
-  const konvaStageRef = useRef<Konva.Stage | null>(null);
-  const maskLayerRef = useRef<Konva.Layer | null>(null);
-  const drawingRef = useRef(false);
-  const strokesRef = useRef<StrokeRecord[]>(strokes);
-  strokesRef.current = strokes;
 
   const activeAsset: Asset | undefined =
     images.find((i) => i.id === selectedAssetId) || images[images.length - 1];
@@ -401,8 +402,48 @@ export function ImageStudio({
   const canReuseActiveParams = Boolean(
     activeAsset && (activeAssetParams || (activeDims && matchRatioIdFromDims(activeDims.w, activeDims.h))),
   );
-  const compareAsset: Asset | undefined =
-    images.length >= 2 ? images.find((i) => i.id !== activeAsset?.id) : undefined;
+  const otherImages = images.filter((image) => image.id !== activeAsset?.id);
+  const compareAsset = otherImages.find((i) => i.id === beforeId)
+    || otherImages.find((i) => i.id === activeAssetParams?.references?.[0])
+    || references.find((i) => i.id !== activeAsset?.id)
+    || otherImages.at(-1);
+
+  useEffect(() => {
+    setStrokes([]);
+    setUndone([]);
+    setLocalGrade(false);
+    setGradePreview('');
+    setGradeError('');
+  }, [activeAsset?.id]);
+
+  useEffect(() => {
+    if (!activeAsset || !active || (mode !== 'grade' && mode !== 'poster') || !isGraded) {
+      setGradePreview('');
+      setGradeError('');
+      return;
+    }
+    let cancelled = false;
+    let url = '';
+    const timer = window.setTimeout(async () => {
+      try {
+        const preview = await gradeImage(activeAsset.url, grade, localGrade ? strokes : [], 1024);
+        const blob = await asPng(preview);
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setGradePreview(url);
+        setGradeError('');
+      } catch (error) {
+        if (cancelled) return;
+        setGradeError((error as Error).message);
+        setGradePreview('');
+      }
+    }, 60);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [activeAsset?.url, active, mode, isGraded, grade, localGrade, strokes]);
 
   useEffect(() => {
     if (!selectedAssetId && images.length > 0) {
@@ -411,9 +452,9 @@ export function ImageStudio({
   }, [images, selectedAssetId]);
 
   useEffect(() => {
+    setActiveDims(null);
+    setPalette([]);
     if (!activeAsset?.url) {
-      setPalette([]);
-      setActiveDims(null);
       return;
     }
     let alive = true;
@@ -443,7 +484,7 @@ export function ImageStudio({
         title: '已将图像发往本项目灵感白板',
         description: asset.name,
         actionLabel: '前往白板查看',
-        onAction: () => navigate({ page: 'studio', projectId: project.id, studio: 'canvas' }),
+        onAction: () => navigate(studioPath(project.id, 'canvas')),
       });
     } catch (err) {
       notify({ tone: 'error', title: '发往灵感白板失败', description: (err as Error).message });
@@ -474,7 +515,15 @@ export function ImageStudio({
 
     const restored: string[] = [];
     if (params?.prompt) {
-      setPrompt(params.prompt);
+      const style = STYLE_CHIPS.find((s) => s.label === params.styleLabel);
+      const suffix = style && `，${style.text}`;
+      setPrompt(suffix && params.prompt.endsWith(suffix) ? params.prompt.slice(0, -suffix.length) : params.prompt);
+      setSelectedStyle(params.styleLabel || null);
+      setNegativePrompt(params.negativePrompt || '');
+      if (!lockSeed) setSeed(params.seed || '');
+      const ids = params.references?.filter((id) => images.some((img) => img.id === id && isReference(img))) || [];
+      setReferenceIds(ids);
+      if (ids.length) restored.push(`${ids.length} 张参考图`);
       restored.push('提示词');
     }
     if (params?.negativePrompt) {
@@ -507,7 +556,9 @@ export function ImageStudio({
       return;
     }
 
-    if (mode === 'grade' || mode === 'poster') setMode('generate');
+    setMode('generate');
+    setCompareMode(false);
+    setBatchGridMode(false);
     if (window.innerWidth <= 960) setMobilePane('controls');
     notify({
       tone: 'success',
@@ -516,46 +567,55 @@ export function ImageStudio({
     });
   };
 
-  const handleBatchDownload = () => {
-    if (validBatchAssets.length === 0) return;
-    validBatchAssets.forEach((asset, idx) => {
-      window.setTimeout(() => {
-        const a = document.createElement('a');
-        a.href = asset.url;
-        a.download = asset.name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }, idx * 240);
-    });
-    notify({ tone: 'success', title: `正在依次下载 ${validBatchAssets.length} 张所选图片` });
+  const handleBatchDownload = async () => {
+    if (!validBatchAssets.length || batchProgress) return;
+    setBatchProgress('准备中…');
+    try {
+      const { default: JSZip } = await import('jszip');
+      const archive = new JSZip();
+      for (const [index, asset] of validBatchAssets.entries()) {
+        setBatchProgress(`读取 ${index + 1} / ${validBatchAssets.length}`);
+        const response = await fetch(asset.url);
+        if (!response.ok) throw new Error(`无法读取 ${asset.name}`);
+        const blob = await response.blob();
+        if (!blob.size || !blob.type.startsWith('image/')) throw new Error(`图片不可用：${asset.name}`);
+        const filename = asset.name.replace(/[\\/:*?"<>|]/g, '_');
+        archive.file(`${String(index + 1).padStart(3, '0')}-${filename}`, blob);
+      }
+      const blob = await archive.generateAsync({ type: 'blob', compression: 'STORE' }, ({ percent }) => {
+        setBatchProgress(`打包 ${Math.floor(percent)}%`);
+      });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${project.title.replace(/[\\/:*?"<>|]/g, '_')}-图片.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      notify({ tone: 'success', title: `已打包 ${validBatchAssets.length} 张原图` });
+    } catch (error) {
+      notify({ tone: 'error', title: '批量导出失败', description: (error as Error).message });
+    } finally {
+      setBatchProgress(null);
+    }
   };
 
   const handleBakeGradedImage = async () => {
     if (!activeAsset || bakingGrade) return;
     setBakingGrade(true);
     try {
-      const img = new window.Image();
-      img.crossOrigin = 'anonymous';
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error('无法读取源图像'));
-        img.src = activeAsset.url;
-      });
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth || 512;
-      canvas.height = img.naturalHeight || 512;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('画布初始化失败');
-      ctx.filter = filterCss;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('导出失败'))), 'image/png'),
-      );
+      const canvas = await gradeImage(activeAsset.url, grade, localGrade ? strokes : []);
+      const blob = await asPng(canvas);
       const baseName = activeAsset.name.replace(/\.[^.]+$/, '');
       const saved = await api.uploadBlob(project.id, blob, `${baseName}-graded.png`);
+      seenImageIdsRef.current.add(saved.id);
       setSelectedAssetId(saved.id);
-      setGrade({ brightness: 100, contrast: 100, saturate: 100, sepia: 0 });
+      setBeforeId(activeAsset.id);
+      setGrade(ORIGINAL_GRADE);
+      setMode('generate');
+      setCompareMode(true);
+      setBatchGridMode(false);
+      setMobilePane('stage');
       fireConfetti();
       notify({ tone: 'success', title: '调色成片已保存至项目资产库' });
       await onRefresh();
@@ -586,15 +646,16 @@ export function ImageStudio({
   };
 
   const handleExportContactSheet = async () => {
-    if (images.length < 2 || exportingSheet) return;
+    const sources = validBatchAssets.length ? validBatchAssets : images;
+    if (sources.length < 2 || exportingSheet) return;
     setExportingSheet(true);
     try {
-      const blob = await exportContactSheetBlob(images, project.title);
+      const blob = await exportContactSheetBlob(sources, project.title);
       const saved = await api.uploadBlob(project.id, blob, `contact-sheet-${Date.now().toString().slice(-4)}.png`);
       setSelectedAssetId(saved.id);
       playChime('success');
       fireConfetti();
-      notify({ tone: 'success', title: `已合成 ${Math.min(6, images.length)} 图作品集拼图总览并存入资产库！` });
+      notify({ tone: 'success', title: `已将 ${Math.min(6, sources.length)} 张图片合成拼图并存入项目` });
       await onRefresh();
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
@@ -635,11 +696,11 @@ export function ImageStudio({
       ctx.beginPath();
       ctx.rect(pad, pad, artW, artH);
       ctx.clip();
-      ctx.filter = filterCss;
+      const artwork = isGraded ? await gradeImage(activeAsset.url, grade, localGrade ? strokes : []) : img;
       const scale = Math.max(artW / (img.naturalWidth || 1), artH / (img.naturalHeight || 1));
       const dw = img.naturalWidth * scale;
       const dh = img.naturalHeight * scale;
-      ctx.drawImage(img, pad + (artW - dw) / 2, pad + (artH - dh) / 2, dw, dh);
+      ctx.drawImage(artwork, pad + (artW - dw) / 2, pad + (artH - dh) / 2, dw, dh);
       ctx.restore();
 
       ctx.fillStyle = ink;
@@ -681,189 +742,71 @@ export function ImageStudio({
     }
   };
 
-  // Mount interactive Konva Stage when visible, activeAsset exists, and not in compare/grid/grade/poster mode
-  useEffect(() => {
-    const container = stageWrapRef.current;
-    if (!active || !container || !activeAsset || compareMode || batchGridMode || mode === 'grade' || mode === 'poster') return;
-    if (container.clientWidth === 0) return;
+  const changeMode = (next: typeof mode) => {
+    setMode(next);
+    setCompareMode(false);
+    setBatchGridMode(false);
+  };
 
-    konvaStageRef.current?.destroy();
-    const width = Math.max(280, Math.min(760, container.clientWidth - 32));
-    const height = Math.max(260, Math.min(540, container.clientHeight - 32));
+  const startLocalGrade = () => {
+    if (!strokes.length) return;
+    setLocalGrade(true);
+    changeMode('grade');
+    setMobilePane('controls');
+  };
 
-    const stage = new Konva.Stage({ container, width, height });
-    const imgLayer = new Konva.Layer();
-    const maskLayer = new Konva.Layer();
-    stage.add(imgLayer);
-    stage.add(maskLayer);
-    konvaStageRef.current = stage;
-    maskLayerRef.current = maskLayer;
-
-    let kImgNode: Konva.Image | null = null;
-    let drawRect: { x: number; y: number; w: number; h: number } | null = null;
-
-    const computeDrawRect = (stageW: number, stageH: number) => {
-      const natW = Math.max(1, imgEl.naturalWidth || stageW);
-      const natH = Math.max(1, imgEl.naturalHeight || stageH);
-      const scale = Math.min(stageW / natW, stageH / natH);
-      const drawW = natW * scale;
-      const drawH = natH * scale;
-      return {
-        x: (stageW - drawW) / 2,
-        y: (stageH - drawH) / 2,
-        w: drawW,
-        h: drawH,
-      };
-    };
-
-    const imgEl = new window.Image();
-    imgEl.crossOrigin = 'anonymous';
-    imgEl.onload = () => {
-      const curW = stage.width();
-      const curH = stage.height();
-      const nextRect = computeDrawRect(curW, curH);
-      drawRect = nextRect;
-      kImgNode = new Konva.Image({
-        image: imgEl,
-        x: nextRect.x,
-        y: nextRect.y,
-        width: nextRect.w,
-        height: nextRect.h,
-      });
-      imgLayer.destroyChildren();
-      imgLayer.add(kImgNode);
-      imgLayer.batchDraw();
-    };
-    imgEl.src = activeAsset.url;
-
-    const redrawStrokes = (list: StrokeRecord[]) => {
-      maskLayer.destroyChildren();
-      for (const s of list) {
-        maskLayer.add(
-          new Konva.Line({
-            points: s.points,
-            stroke: s.tool === 'eraser' ? '#000000' : 'rgba(57, 190, 153, 0.62)',
-            strokeWidth: s.size,
-            tension: 0.45,
-            lineCap: 'round',
-            lineJoin: 'round',
-            globalCompositeOperation: s.tool === 'eraser' ? 'destination-out' : 'source-over',
-          }),
-        );
-      }
-      maskLayer.batchDraw();
-    };
-    redrawStrokes(strokesRef.current);
-
-    stage.on('mousedown touchstart', () => {
-      if (mode !== 'mask') return;
-      drawingRef.current = true;
-      const pos = stage.getPointerPosition();
-      if (!pos) return;
-      const next: StrokeRecord = { tool: toolRef.current, size: brushSizeRef.current, points: [pos.x, pos.y] };
-      const updated = [...strokesRef.current, next];
-      strokesRef.current = updated;
-      setStrokes(updated);
-      redrawStrokes(updated);
+  const sendImages = (target: 'chat' | 'workflow', assets: Asset[]) => {
+    setStudioHandoff({
+      projectId: project.id,
+      source: 'image',
+      target,
+      assetIds: assets.map((asset) => asset.id),
+      prompt: target === 'workflow' ? activeAssetParams?.prompt || prompt.trim() : undefined,
     });
+    navigate(studioPath(project.id, target));
+  };
 
-    stage.on('mousemove touchmove', () => {
-      if (!drawingRef.current || mode !== 'mask') return;
-      const pos = stage.getPointerPosition();
-      if (!pos || !strokesRef.current.length) return;
-      const copy = [...strokesRef.current];
-      const last = { ...copy[copy.length - 1], points: [...copy[copy.length - 1].points, pos.x, pos.y] };
-      copy[copy.length - 1] = last;
-      strokesRef.current = copy;
-      redrawStrokes(copy);
-    });
+  const selectUploadedImage = async (asset: Asset) => {
+    await onRefresh();
+    setSelectedAssetId(asset.id);
+    setCompareMode(false);
+    setBatchGridMode(false);
+    if (mode === 'mask') setMobilePane('stage');
+  };
 
-    const endDraw = () => {
-      if (!drawingRef.current) return;
-      drawingRef.current = false;
-      setStrokes([...strokesRef.current]);
-    };
-    stage.on('mouseup touchend mouseleave', endDraw);
-
-    const ro =
-      typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            const w = Math.max(260, Math.min(760, container.clientWidth - 32));
-            const h = Math.max(220, Math.min(540, container.clientHeight - 32));
-            if (container.clientWidth > 0 && (Math.abs(stage.width() - w) > 8 || Math.abs(stage.height() - h) > 8)) {
-              stage.width(w);
-              stage.height(h);
-              if (kImgNode && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
-                const prevRect = drawRect;
-                const nextRect = computeDrawRect(w, h);
-                kImgNode.position({ x: nextRect.x, y: nextRect.y });
-                kImgNode.size({ width: nextRect.w, height: nextRect.h });
-                drawRect = nextRect;
-                if (prevRect && prevRect.w > 0 && prevRect.h > 0 && strokesRef.current.length > 0) {
-                  const sx = nextRect.w / prevRect.w;
-                  const sy = nextRect.h / prevRect.h;
-                  const scaleSize = (sx + sy) / 2;
-                  const rescaled: StrokeRecord[] = strokesRef.current.map((s) => {
-                    const pts: number[] = [];
-                    for (let i = 0; i < s.points.length; i += 2) {
-                      pts.push(
-                        nextRect.x + (s.points[i] - prevRect.x) * sx,
-                        nextRect.y + (s.points[i + 1] - prevRect.y) * sy,
-                      );
-                    }
-                    return { ...s, size: Math.max(4, s.size * scaleSize), points: pts };
-                  });
-                  strokesRef.current = rescaled;
-                  setStrokes(rescaled);
-                  redrawStrokes(rescaled);
-                }
-                imgLayer.batchDraw();
-              }
-              stage.batchDraw();
-            }
-          })
-        : null;
-    ro?.observe(container);
-
-    return () => {
-      ro?.disconnect();
-      stage.destroy();
-      konvaStageRef.current = null;
-      maskLayerRef.current = null;
-    };
-  }, [active, activeAsset?.id, activeAsset?.url, compareMode, batchGridMode, mode, mobilePane]);
+  const blocked = !prompt.trim() || submitting || uploading || quote.total == null || quote.insufficient || quote.dailyExceeded
+    || (mode === 'mask' && (!activeAsset || !activeDims || !strokes.length || !isReference(activeAsset)));
 
   const handleGenerate = async () => {
-    const text = prompt.trim();
-    if (!text || submitting) return;
+    if (blocked) return;
+    const text = styledPrompt(prompt, selectedStyle);
     setSubmitting(true);
     orbPlay('paint');
     setPromptHistory((prev) => {
-      const next = [text, ...prev.filter((item) => item !== text)].slice(0, 8);
+      const next = [prompt.trim(), ...prev.filter((item) => item !== prompt.trim())].slice(0, 8);
       savePromptHistory(next);
       return next;
     });
     try {
       const dim = RATIOS.find((r) => r.id === ratio) || RATIOS[0];
-      const assetIds: string[] = [];
-      if (mode === 'mask' && activeAsset) {
-        assetIds.push(activeAsset.id);
-        if (maskLayerRef.current && strokes.length > 0) {
-          const dataUrl = maskLayerRef.current.toDataURL({ pixelRatio: 1 });
-          const blob = await (await fetch(dataUrl)).blob();
-          const uploadedMask = await api.uploadBlob(project.id, blob, `mask-${Date.now()}.png`);
-          assetIds.push(uploadedMask.id);
-        }
-      } else if (mode === 'generate' && useReference && activeAsset) {
-        assetIds.push(activeAsset.id);
+      let assetIds = references.map((asset) => asset.id);
+      let content = text;
+      if (mode === 'mask' && activeAsset && activeDims) {
+        const selection = drawSelection(activeDims.w, activeDims.h, strokes);
+        const blob = await asPng(selection.canvas);
+        const uploadedMask = await api.uploadBlob(project.id, blob, `gdai-mask-${Date.now()}.png`);
+        assetIds = [activeAsset.id, uploadedMask.id];
+        content = MASK_INSTRUCTION + text;
       }
       await api.sendMessage(project.id, {
-        content: negativePrompt.trim() ? `${text}\n负向排除：${negativePrompt.trim()}` : text,
+        content: negativePrompt.trim() ? `${content}\n负向排除：${negativePrompt.trim()}` : content,
         mode: 'image',
         assetIds,
         options: {
           imageEditor: true,
           sourceStudio: 'image',
+          aspectRatio: dim.id,
+          editor: { aspectRatio: dim.id, style: selectedStyle, seed: seed.trim() },
           width: dim.w,
           height: dim.h,
           quantity,
@@ -871,9 +814,10 @@ export function ImageStudio({
         },
       });
       setDismissedTaskId(null);
+      changeMode('generate');
       if (window.innerWidth <= 960) setMobilePane('stage');
-      notify({ tone: 'success', title: `已提交 ${quantity} 张图像生成任务（${dim.w}×${dim.h}）` });
-      await Promise.all([onRefresh(), refreshTasks()]);
+      notify({ tone: 'success', title: `已提交 ${quantity} 张图片，目标画幅 ${dim.id}` });
+      await Promise.allSettled([onRefresh(), refreshTasks(), refreshBilling()]);
     } catch (err) {
       notify({ tone: 'error', title: '提交生图失败', description: (err as Error).message });
     } finally {
@@ -913,10 +857,10 @@ export function ImageStudio({
         <SegmentedTabs
           ariaLabel="图像工坊模式"
           value={mode}
-          onChange={setMode}
+          onChange={changeMode}
           options={[
-            { value: 'generate', label: '文生图' },
-            { value: 'mask', label: '遮罩' },
+            { value: 'generate', label: references.length ? '图生图' : '文生图' },
+            { value: 'mask', label: '局部调整' },
             { value: 'grade', label: '调色' },
             { value: 'poster', label: '海报' },
           ]}
@@ -949,16 +893,28 @@ export function ImageStudio({
               <label className="ms-label" htmlFor="post-seal">朱砂印章落款（选填）</label>
               <input id="post-seal" className="ms-input" maxLength={4} value={posterSeal} onChange={(e) => setPosterSeal(e.target.value)} placeholder="例如：果冻制" />
             </div>
-            <Button variant="primary" disabled={!activeAsset || exportingPoster} onClick={handleExportPoster}>
+            <Button variant="primary" disabled={!activeAsset || exportingPoster || !!gradeError} onClick={handleExportPoster}>
               <Save size={15} /> {exportingPoster ? '渲染导出中…' : '导出 1080×1350 高清海报'}
             </Button>
-            <p className="ms-hint" style={{ margin: 0 }}>
-              自动叠加当前胶片调色滤镜、东方衬线主副标题与传统朱砂方印，一键存为项目成品。
-            </p>
+            {gradeError && <span role="alert">{gradeError}</span>}
           </div>
         ) : mode === 'grade' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {activeAsset && <ImageHistogram src={activeAsset.url} filterCss={filterCss} />}
+            {activeAsset && <ImageHistogram src={gradePreview || activeAsset.url} />}
+            <div className="gd-image-grade-scope">
+              <span className="ms-label">调色范围</span>
+              <SegmentedTabs ariaLabel="调色范围" value={localGrade ? 'local' : 'all'}
+                onChange={(next) => {
+                  if (next === 'local' && !strokes.length) {
+                    changeMode('mask');
+                    if (activeAsset) setMobilePane('stage');
+                    return;
+                  }
+                  setLocalGrade(next === 'local');
+                }}
+                options={[{ value: 'all', label: '整张图' }, { value: 'local', label: strokes.length ? '仅选区' : '绘制选区' }]} />
+            </div>
+            {gradeError && <span role="alert">{gradeError}</span>}
             <div className="ms-field">
               <span className="ms-label">胶片与影调预设</span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -1019,48 +975,59 @@ export function ImageStudio({
                 variant="secondary"
                 style={{ flex: 1 }}
                 disabled={!isGraded}
-                onClick={() => setGrade({ brightness: 100, contrast: 100, saturate: 100, sepia: 0 })}
+                onClick={() => setGrade(ORIGINAL_GRADE)}
               >
                 <RotateCcw size={14} /> 重置参数
               </Button>
               <Button
                 variant="primary"
                 style={{ flex: 1.4 }}
-                disabled={!activeAsset || !isGraded || bakingGrade}
+                disabled={!activeAsset || !isGraded || bakingGrade || !!gradeError || (localGrade && !strokes.length)}
                 onClick={handleBakeGradedImage}
               >
                 <Save size={14} /> {bakingGrade ? '导出成片中…' : '保存调色成片'}
               </Button>
             </div>
-            <p className="ms-hint" style={{ margin: 0 }}>
-              右侧支持左右拖动拉幕（或方向键）实时对比原图与调色效果，一键无损导出新图片至项目资产库。
-            </p>
+            <CreditQuote kind="free" className="ms-hint" />
           </div>
         ) : (
         <>
 
+        <ReferencePicker projectId={project.id} active={activeAsset} references={references}
+          onChange={setReferenceIds} onUpload={selectUploadedImage} busy={uploading} setBusy={setUploading}
+          editing={mode === 'mask'} />
+        {mode === 'mask' && activeAsset && (
+          <div className="gd-image-selection-actions">
+            <Button size="sm" aria-label="绘制选区" onClick={() => { changeMode('mask'); setMobilePane('stage'); }}>
+              <Brush size={14} /> {strokes.length ? '修改选区' : '绘制选区'}
+            </Button>
+            <Button size="sm" disabled={!strokes.length} onClick={startLocalGrade}>
+              <Palette size={14} /> 选区调色
+            </Button>
+            {!isReference(activeAsset) && <span className="ms-hint">云端重绘支持 PNG、JPEG 或 WebP</span>}
+          </div>
+        )}
+
         <div className="ms-field">
           <label className="ms-label" htmlFor="img-prompt">
-            <span>画面描述（Prompt）</span>
+            <span>{mode === 'mask' ? '重绘描述' : '画面描述'}</span>
             <span className="ms-hint">{prompt.length} 字</span>
           </label>
           <textarea
             id="img-prompt"
             className="ms-textarea"
-            style={{ minBlockSize: 108 }}
+            rows={3}
             value={prompt}
             onChange={(e) => {
               setPrompt(e.target.value);
               if (e.target.value.trim().length > 0) orbStartListening();
             }}
-            placeholder="描述画面主体、材质、光线、镜头景别与情绪氛围…"
+            placeholder={mode === 'mask' ? '把选区中的花瓶换成天青色陶罐…' : '清晨的窗台，青瓷杯旁有一枝白梅，逆光摄影…'}
           />
           {promptHistory.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 4 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span className="ms-hint" style={{ fontSize: '0.73rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Clock size={12} aria-hidden="true" /> 最近提示词
-                </span>
+            <details className="gd-image-history">
+              <summary className="ms-hint"><Clock size={12} aria-hidden="true" /> 最近提示词</summary>
+              <div>
                 <button
                   type="button"
                   className="ms-hint"
@@ -1095,65 +1062,11 @@ export function ImageStudio({
                   </button>
                 ))}
               </div>
-            </div>
+            </details>
           )}
         </div>
 
-        <div className="ms-field">
-          <span className="ms-label">美学风格预设</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {STYLE_CHIPS.map((sc) => {
-              const isStyleActive = selectedStyle === sc.label || prompt.includes(sc.text);
-              return (
-                <button
-                  key={sc.label}
-                  type="button"
-                  className={`ms-chip ${isStyleActive ? 'is-active' : ''}`}
-                  aria-pressed={isStyleActive}
-                  onClick={() => {
-                    setSelectedStyle(sc.label);
-                    setPrompt((prev) => {
-                      if (prev.includes(sc.text)) return prev;
-                      return prev.trim() ? `${prev.trim()}，${sc.text}` : sc.text;
-                    });
-                  }}
-                >
-                  {sc.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="ms-field">
-          <span className="ms-label">画幅比例（8 种专业比例）</span>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
-            {RATIOS.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className={`ms-chip ${ratio === r.id ? 'is-active' : ''}`}
-                style={{ width: '100%', justifyContent: 'center' }}
-                aria-pressed={ratio === r.id}
-                onClick={() => setRatio(r.id)}
-              >
-                <span
-                  className="ms-ratio-box"
-                  aria-hidden="true"
-                  style={{
-                    display: 'inline-block',
-                    width: r.iconW,
-                    height: r.iconH,
-                    border: '1.5px solid currentColor',
-                    borderRadius: 2,
-                    flexShrink: 0,
-                  }}
-                />
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <ImagePresets ratio={ratio} onRatio={setRatio} style={selectedStyle} onStyle={setSelectedStyle} />
 
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
           <div className="ms-field">
@@ -1241,8 +1154,9 @@ export function ImageStudio({
           </div>
         </div>
 
-        <div className="ms-field">
-          <label className="ms-label" htmlFor="img-neg">负向排除（选填）</label>
+        <details className="gd-image-history">
+          <summary className="ms-label">负向排除{negativePrompt && ' · 已设置'}</summary>
+          <label className="ms-label" htmlFor="img-neg">排除内容</label>
           <input id="img-neg" className="ms-input" value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} placeholder="例如：模糊、畸变、水印文字" />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 4 }} role="group" aria-label="快捷负向排除词预设">
             {NEGATIVE_PRESETS.map((np) => {
@@ -1273,65 +1187,10 @@ export function ImageStudio({
               );
             })}
           </div>
-        </div>
+        </details>
 
-        {mode === 'generate' && activeAsset && (
-          <label
-            className="ms-card"
-            style={{
-              padding: '8px 10px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              cursor: 'pointer',
-              borderColor: useReference ? 'var(--brand)' : undefined,
-              background: useReference ? 'var(--brand-soft)' : undefined,
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={useReference}
-              onChange={(e) => setUseReference(e.target.checked)}
-              aria-label="以当前画布图片作为图生图参考"
-            />
-            <img
-              src={`/api/projects/${encodeURIComponent(project.id)}/assets/${encodeURIComponent(activeAsset.id)}/thumb?w=96`}
-              alt=""
-              style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0 }}
-            />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700 }}>以当前图作为参考（图生图）</div>
-              <div className="ms-hint" style={{ fontSize: '0.72rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {activeAsset.name}
-              </div>
-            </div>
-          </label>
-        )}
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <label className="ms-btn ms-btn-secondary" style={{ flex: 1, cursor: 'pointer' }}>
-            <Upload size={15} /> 上传参考图
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                const a = await api.uploadAsset(project.id, f);
-                setSelectedAssetId(a.id);
-                setMode('mask');
-                notify({ tone: 'success', title: '参考图已载入暗房画布' });
-                await onRefresh();
-              }}
-            />
-          </label>
-          <Button variant="primary" style={{ flex: 1.4 }} disabled={!prompt.trim() || submitting} onClick={handleGenerate}>
-            <Sparkles size={15} /> {submitting ? '提交中…' : `生成图片 (${quantity * 15} 积分)`}
-          </Button>
-        </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span className="ms-hint" style={{ fontSize: '0.74rem' }}>零积分生成示例样图（支持即刻调色与海报排版）</span>
+          <span className="ms-hint">示例样图 · <CreditQuote kind="free" /></span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <Button variant="ghost" size="sm" disabled={creatingDemoArt} onClick={() => handleCreateDemoArt('celadon')}>
               <Palette size={13} /> 宋瓷山岚
@@ -1344,6 +1203,16 @@ export function ImageStudio({
             </Button>
           </div>
         </div>
+        <div className="gd-image-submit">
+          <div aria-live="polite">
+            <CreditQuote kind="image" quantity={quantity} className="ms-hint" />
+            {quote.total == null && <Button size="sm" variant="ghost" onClick={refreshBilling}>重新报价</Button>}
+          </div>
+          <Button variant="primary" disabled={blocked} onClick={handleGenerate}>
+            {submitting ? <Loader2 size={16} className="ms-spin-icon" /> : <Sparkles size={16} />}
+            {submitting ? '提交中…' : mode === 'mask' ? '重绘选区' : `生成图片 · ${quantity} 张`}
+          </Button>
+        </div>
         </>
         )}
       </aside>
@@ -1351,6 +1220,7 @@ export function ImageStudio({
       {/* Right Interactive Exhibition & Masking Stage */}
       <section className="ms-image-stage" aria-label="多图层暗房画布与展厅">
         <div
+          className="gd-image-toolbar"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -1362,8 +1232,8 @@ export function ImageStudio({
             borderBottom: '1px solid var(--border-hairline)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {activeAsset && (
+          <div className="gd-image-tools">
+            {activeAsset && mode !== 'mask' && (
               <InlineOrbAvatar
                 size={46}
                 elevated
@@ -1375,7 +1245,7 @@ export function ImageStudio({
                 label="图像暗房 AI 绘师"
               />
             )}
-            {mode === 'mask' && activeAsset && (
+            {mode === 'mask' && activeAsset && !batchGridMode && !compareMode && (
               <>
                 <Button size="sm" variant={tool === 'brush' ? 'primary' : 'secondary'} onClick={() => setTool('brush')}>
                   <Brush size={14} /> 遮罩画笔
@@ -1395,15 +1265,33 @@ export function ImageStudio({
                   />
                 </label>
                 <Button
-                  size="sm"
+                  size="icon"
                   variant="ghost"
                   disabled={!strokes.length}
-                  onClick={() => setStrokes((prev) => prev.slice(0, -1))}
+                  title="撤销" aria-label="撤销"
+                  onClick={() => {
+                    setUndone([...undone, strokes[strokes.length - 1]]);
+                    setStrokes(strokes.slice(0, -1));
+                    if (strokes.length === 1) setLocalGrade(false);
+                  }}
                 >
-                  <RotateCcw size={14} /> 撤销
+                  <RotateCcw size={15} />
                 </Button>
-                <Button size="sm" variant="ghost" disabled={!strokes.length} onClick={() => setStrokes([])}>
-                  <Trash2 size={14} /> 清空遮罩
+                <Button size="icon" variant="ghost" title="重做" aria-label="重做" disabled={!undone.length} onClick={() => {
+                  setStrokes([...strokes, undone[undone.length - 1]]);
+                  setUndone(undone.slice(0, -1));
+                }}>
+                  <Redo2 size={15} />
+                </Button>
+                <Button size="icon" variant="ghost" title="清空遮罩" aria-label="清空遮罩" disabled={!strokes.length} onClick={() => {
+                  setStrokes([]);
+                  setUndone([]);
+                  setLocalGrade(false);
+                }}>
+                  <Trash2 size={15} />
+                </Button>
+                <Button size="sm" disabled={!strokes.length} onClick={startLocalGrade}>
+                  <Palette size={14} /> 选区调色
                 </Button>
               </>
             )}
@@ -1416,7 +1304,7 @@ export function ImageStudio({
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', maxWidth: '100%' }}>
+          <div className="gd-image-tools">
             {images.length >= 1 && (
               <Button
                 size="sm"
@@ -1429,21 +1317,28 @@ export function ImageStudio({
                 <LayoutGrid size={14} /> 多图画廊 ({images.length})
               </Button>
             )}
+            {batchGridMode && (
+              <Button size="sm" onClick={() => setSelectedBatchIds(images.map((image) => image.id))}>
+                <Check size={14} /> 全选
+              </Button>
+            )}
             {compareAsset && (
               <>
                 <Button
                   size="sm"
                   variant={compareMode ? 'primary' : 'secondary'}
                   title="切换双图 A/B 滑块对比（快捷键 Space）"
+                  aria-pressed={compareMode}
                   onClick={() => {
+                    if (mode === 'grade' || mode === 'poster') setMode('generate');
                     setCompareMode((v) => !v);
                     setBatchGridMode(false);
                   }}
                 >
-                  <Columns2 size={14} /> A/B 对比
+                  <Columns2 size={14} /> 前后对比
                 </Button>
-                <Button size="sm" variant="secondary" disabled={exportingSheet} onClick={handleExportContactSheet}>
-                  <Save size={14} /> {exportingSheet ? '拼图中…' : '导出拼图总览'}
+                <Button size="sm" variant="secondary" disabled={exportingSheet || validBatchAssets.length === 1} onClick={handleExportContactSheet}>
+                  <Save size={14} /> {exportingSheet ? '拼图中…' : `导出拼图 · ${Math.min(6, validBatchAssets.length || images.length)} 张`}
                 </Button>
               </>
             )}
@@ -1480,15 +1375,11 @@ export function ImageStudio({
                 <Button size="sm" variant="ghost" disabled={pinningToCanvas} onClick={() => handlePinToWhiteboard(activeAsset)}>
                   <LayoutDashboard size={14} /> 发往白板
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setStudioHandoff({ projectId: project.id, target: 'chat', assetId: activeAsset.id });
-                    navigate({ page: 'studio', projectId: project.id, studio: 'chat' });
-                  }}
-                >
+                <Button size="sm" variant="ghost" onClick={() => sendImages('chat', [activeAsset])}>
                   <MessageSquare size={14} /> 对话引用
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => sendImages('workflow', [activeAsset])}>
+                  <Workflow size={14} /> 发往工作流
                 </Button>
                 <a className="ms-btn ms-btn-secondary ms-btn-sm" href={activeAsset.url} download={activeAsset.name}>
                   <Download size={14} /> 原图
@@ -1497,6 +1388,29 @@ export function ImageStudio({
             )}
           </div>
         </div>
+
+        {compareMode && compareAsset && activeAsset && (
+          <div className="gd-image-compare-tools">
+            <label>之前
+              <select className="ms-select" value={compareAsset.id} onChange={(e) => setBeforeId(e.target.value)}>
+                {otherImages.map((image) => <option key={image.id} value={image.id}>{image.name}</option>)}
+              </select>
+            </label>
+            <Button size="icon" variant="ghost" aria-label="交换前后图片" title="交换前后图片" onClick={() => {
+              setBeforeId(activeAsset.id);
+              setSelectedAssetId(compareAsset.id);
+            }}>
+              <ArrowLeftRight size={15} />
+            </Button>
+            <label>之后
+              <select className="ms-select" value={activeAsset.id} onChange={(e) => setSelectedAssetId(e.target.value)}>
+                {images.filter((image) => image.id !== compareAsset.id).map((image) => (
+                  <option key={image.id} value={image.id}>{image.name}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
 
         {/* Multi-select Batch Operations Bar */}
         {validBatchAssets.length >= 1 && (
@@ -1516,15 +1430,21 @@ export function ImageStudio({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Badge tone="brand">已选 {validBatchAssets.length} 张</Badge>
-              <span className="ms-hint" style={{ fontSize: '0.78rem', color: 'var(--ink-primary)' }}>
-                {validBatchAssets.length === 2
-                  ? '可直接点击「并排对比」检视两张成片细节'
-                  : '勾选 2 张图片可启用并排对比'}
-              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Button size="sm" variant="primary" onClick={handleBatchDownload}>
-                <Download size={14} /> 批量下载 ({validBatchAssets.length})
+              <Button size="sm" variant="primary" disabled={!!batchProgress} onClick={handleBatchDownload}>
+                <Download size={14} /> {batchProgress || '批量下载 ZIP'}
+              </Button>
+              <Button size="sm" disabled={validBatchAssets.length > 16} onClick={() => sendImages('chat', validBatchAssets)}>
+                <MessageSquare size={14} /> 批量引用
+              </Button>
+              <Button size="sm" disabled={validBatchAssets.length > 16 || !validBatchAssets.every(isReference)} onClick={() => {
+                setReferenceIds(validBatchAssets.map((asset) => asset.id));
+                changeMode('generate');
+                setMobilePane('controls');
+                setSelectedBatchIds([]);
+              }}>
+                <Sparkles size={14} /> 用作参考图
               </Button>
               <Button
                 size="sm"
@@ -1673,7 +1593,7 @@ export function ImageStudio({
                 overflowY: 'auto',
                 padding: 16,
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(228px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 228px), 1fr))',
                 gap: 14,
                 alignContent: 'start',
               }}
@@ -1845,9 +1765,9 @@ export function ImageStudio({
             >
               <div style={{ width: '100%', aspectRatio: '4 / 3', overflow: 'hidden', borderRadius: 4, background: '#0e1412' }}>
                 <img
-                  src={activeAsset.url}
+                  src={gradePreview || activeAsset.url}
                   alt={posterTitle}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover', filter: filterCss }}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, paddingTop: 18 }}>
@@ -1865,20 +1785,23 @@ export function ImageStudio({
           ) : mode === 'grade' ? (
             <CompareSlider
               beforeSrc={activeAsset.url}
-              afterSrc={activeAsset.url}
+              afterSrc={gradePreview || activeAsset.url}
               beforeLabel="原图"
-              afterLabel="实时调色"
-              afterFilter={filterCss}
+              afterLabel={localGrade ? '选区调色' : '实时调色'}
             />
           ) : compareMode && compareAsset ? (
             <CompareSlider
               beforeSrc={compareAsset.url}
               afterSrc={activeAsset.url}
-              beforeLabel={compareAsset.name}
-              afterLabel={activeAsset.name}
+              beforeLabel="之前"
+              afterLabel="之后"
             />
           ) : (
-            <div ref={stageWrapRef} style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }} />
+            active && <ImageMask src={activeAsset.url} editable={mode === 'mask'} strokes={strokes}
+              tool={tool} brushSize={brushSize} onStroke={(stroke) => {
+                setStrokes((prev) => [...prev, stroke]);
+                setUndone([]);
+              }} />
           )}
         </div>
 
@@ -1896,7 +1819,7 @@ export function ImageStudio({
         >
           <span className="ms-hint" style={{ flexShrink: 0 }}>项目图片 ({images.length})</span>
           {activeImageTask && (
-            <div className="ms-filmstrip-shimmer" aria-label="正在生成新图片">
+            <div className="ms-filmstrip-shimmer" role="status" aria-label="正在生成新图片">
               <Loader2 size={16} className="ms-spin-icon" aria-hidden="true" />
               <span>生成中</span>
             </div>
@@ -1910,7 +1833,7 @@ export function ImageStudio({
                   type="button"
                   onClick={() => {
                     setSelectedAssetId(img.id);
-                    setStrokes([]);
+                    setBatchGridMode(false);
                   }}
                   title={imgPrompt ? `${img.name} · ${imgPrompt.slice(0, 60)}` : img.name}
                   aria-label={`选择图片 ${img.name}`}

@@ -1,4 +1,5 @@
 import { handleShowcaseApi } from './domains/showcase.mjs';
+import { handlePublicDocument, privateDocument } from './public/documents.mjs';
 import { handleOrders } from './domains/orders.mjs';
 import { handleAuthAndAdmin, purgeExpiredSessions, resolveSession } from './auth.mjs';
 import { ensureTenantBackfill } from './db/migrations.mjs';
@@ -202,6 +203,9 @@ const api = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://' + req.headers.host),
       path = url.pathname,
       method = req.method;
+    if (/^\/(?:api|preview|share|legacy|studio|project|admin)(?:\/|$)/.test(path)) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
     const writeRequest = !['GET', 'HEAD', 'OPTIONS'].includes(method);
     if (runtimeDetached && writeRequest) fail('当前服务正在切换，请稍后重试。', 503);
     if (
@@ -546,7 +550,7 @@ const api = createServer(async (req, res) => {
       if (asset && ['GET', 'HEAD'].includes(method)) {
         const a = single('assets', asset[1]);
         if (!a || a.projectId !== k) fail('素材不存在', 404);
-        const inline = /^image\/(png|jpeg|gif|webp)$/.test(a.mime);
+        const inline = /^(?:image\/(?:png|jpeg|gif|webp)|video\/(?:mp4|webm|quicktime|ogg)|audio\/(?:mp3|mpeg|wav|x-wav|flac|webm|mp4|ogg))$/i.test(a.mime);
         return sendFile(req, res, a.path, {
           'Content-Type': inline ? a.mime : 'application/octet-stream',
           'Content-Disposition': namedFile(
@@ -600,18 +604,12 @@ const api = createServer(async (req, res) => {
     if (path.startsWith('/api/') || !['GET', 'HEAD'].includes(method))
       fail('找不到这个接口', 404);
     const v2Entry = join(publicDir, 'v2', 'index.html');
-    const mobileEntry = join(publicDir, 'mobile', 'index.html');
     const mobileMaintEntry = join(publicDir, 'mobile-maintenance.html');
     const hasV2Build = existsSync(v2Entry);
-    const hasMobileBuild = existsSync(mobileEntry);
     const hasMobileMaint = existsSync(mobileMaintEntry);
     const mobileMaintenanceOn =
       process.env.MOSHU_MOBILE_MAINTENANCE === '1' ||
       existsSync(join(publicDir, '.mobile-maintenance.flag'));
-    const viewParam = url.searchParams.get('view');
-    const cookieHeader = String(req.headers.cookie || '');
-    const viewCookieMatch = /(?:^|;\s*)moshu_view=(mobile|desktop)(?:;|$)/.exec(cookieHeader);
-    const preferredView = viewParam === 'mobile' || viewParam === 'desktop' ? viewParam : viewCookieMatch?.[1] || '';
     const ua = String(req.headers['user-agent'] || '');
     const isMobileUa =
       /Android|iPhone|iPod|Mobile|HarmonyOS|BlackBerry|IEMobile|Opera Mini/i.test(ua) && !/iPad/i.test(ua);
@@ -649,26 +647,7 @@ const api = createServer(async (req, res) => {
       const extraHeaders = { 'Cache-Control': 'no-cache' };
       return sendFile(req, res, safeFile(publicDir, 'mobile/index.html'), extraHeaders);
     }
-    if ((path === '/' || path === '/index.html') && hasV2Build) {
-      if (viewParam === 'desktop') {
-        return sendFile(req, res, v2Entry, {
-          'Cache-Control': 'no-cache',
-          'Set-Cookie': 'moshu_view=desktop; Path=/; Max-Age=2592000; SameSite=Lax',
-          Vary: 'User-Agent',
-        });
-      }
-      if (viewParam === 'mobile') {
-        return sendFile(req, res, v2Entry, {
-          'Cache-Control': 'no-cache',
-          'Set-Cookie': 'moshu_view=mobile; Path=/; Max-Age=2592000; SameSite=Lax',
-          Vary: 'User-Agent',
-        });
-      }
-      return sendFile(req, res, v2Entry, {
-        'Cache-Control': 'no-cache',
-        Vary: 'User-Agent',
-      });
-    }
+    if (await handlePublicDocument(req, res, url, hasV2Build ? v2Entry : null)) return;
     const isHashedBundle = /^(?:v2|mobile)\/assets\/.+[-.][a-z0-9_-]{8,}\.(js|css|woff2|webp|png|svg)$/i.test(rel);
     const isBrandStaticAsset = /^(?:brand\.svg|favicon-jelly\.svg|favicon-32\.png|favicon\.ico|apple-touch-icon\.png|og-gdai\.png|avatar-[a-z-]+\.svg|bento-image-atelier\.jpg)$/i.test(rel);
     const cacheHeader = isHashedBundle
@@ -683,13 +662,11 @@ const api = createServer(async (req, res) => {
     } catch (staticErr) {
       // SPA History-API fallback for unified v2 app routes (including common human-friendly aliases)
       const isSpaRoute =
-        /^\/(?:v2|discover|produce|terms|privacy|ai-disclaimer|auth|login|signin|register|signup|projects|studio|project|resources|assets|files|marketplace|templates|market|capabilities|extensions|skills|plugins|mcp|billing|plans|pricing|support|help|tickets|settings|admin|share|download)(?:\/|$)/.test(
+        /^\/(?:v2|produce|terms|privacy|ai-disclaimer|auth|login|signin|register|signup|projects|studio|project|resources|assets|files|marketplace|templates|market|capabilities|extensions|skills|plugins|mcp|billing|plans|support|help|tickets|settings|admin|share)(?:\/|$)/.test(
           path,
         );
       if (hasV2Build && isSpaRoute && !extname(rel)) {
-        return sendFile(req, res, v2Entry, {
-          'Cache-Control': 'no-cache',
-        });
+        return privateDocument(req, res, v2Entry);
       }
       throw staticErr;
     }
@@ -768,7 +745,10 @@ const startupCleanupTimer = setTimeout(() => {
   try { purgeExpiredSnapshots(); } catch {}
 }, 60 * 1000);
 startupCleanupTimer.unref?.();
-const previewServer = createServer((req, res) => preview(req, res, { mainPort, previewPort })).listen(
+const previewServer = createServer((req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  return preview(req, res, { mainPort, previewPort });
+}).listen(
   previewPort,
   '127.0.0.1',
 );

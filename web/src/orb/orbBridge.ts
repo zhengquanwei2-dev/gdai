@@ -2,11 +2,12 @@ import type {
   OrbActionId,
   OrbAgentBridge,
   OrbAvatarGlobal,
-  OrbAvatarInstance,
   OrbMouthStyle,
   OrbWaitingStyle,
 } from './orbTypes';
 import { getOrbPrefs } from './orbPrefs';
+import { requestOrbCue } from './orbFeedback';
+import { isOrbPaused, isOrbQuiet, isOrbReduced } from './orbMotion';
 
 export const ORB_AVATAR_SDK_URL =
   '/orb-avatar/sdk/orb-avatar-lite.umd.js?v=clover2';
@@ -24,11 +25,7 @@ interface InlineOrbTarget {
 }
 
 let sdkPromise: Promise<OrbAvatarGlobal> | null = null;
-let activeBot: OrbAvatarInstance | null = null;
-let activeAgent: OrbAgentBridge | null = null;
-let lastListenAt = 0;
 let listenResetTimer: number | null = null;
-let inlineOrbCount = 0;
 let hardBusyState: 'none' | 'listening' | 'waiting' | 'speaking' = 'none';
 let lastUserActivityAt = Date.now();
 let currentAutonomousMood: 'normal' | 'bored' | 'sleep' = 'normal';
@@ -59,7 +56,7 @@ export function subscribeOrbWhisper(fn: WhisperListener): () => void {
 
 export function orbWhisper(text: string, durationMs = 2400): void {
   const clean = text.trim();
-  if (!clean || !getOrbPrefs().whispers) return;
+  if (!clean || !getOrbPrefs().whispers || isOrbPaused()) return;
   whisperSeq += 1;
   const payload = { text: clean, durationMs, seq: whisperSeq };
   for (const fn of whisperListeners) {
@@ -75,15 +72,13 @@ export function orbSetMouth(mouth: OrbMouthStyle): void {
       t.el.setAttribute('mouth', mouth);
     } catch {}
   }
-  try {
-    activeBot?.setMouth(mouth);
-  } catch {}
 }
 
 function isElementVisible(el: HTMLElement): boolean {
   if (!el.isConnected) return false;
   const r = el.getBoundingClientRect();
-  return r.width > 0 && r.height > 0;
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight &&
+    r.right > 0 && r.left < window.innerWidth;
 }
 
 function getVisibleInlineTargets(): InlineOrbTarget[] {
@@ -94,39 +89,8 @@ function getVisibleInlineTargets(): InlineOrbTarget[] {
   return out;
 }
 
-function syncFloatingVisibility(): void {
-  if (!activeBot) return;
-  const apply = () => {
-    try {
-      if (inlineOrbCount > 0) {
-        activeBot?.hide();
-      } else {
-        activeBot?.show();
-      }
-    } catch {}
-  };
-  apply();
-  if (typeof window !== 'undefined') {
-    window.requestAnimationFrame(apply);
-  }
-}
-
 export function orbOpenQuickChat(): void {
-  if (!activeBot) return;
-  try {
-    activeBot.show();
-    activeBot.expand();
-    activeBot.openChat();
-  } catch {}
-}
-
-export function registerInlineOrb(): () => void {
-  inlineOrbCount += 1;
-  syncFloatingVisibility();
-  return () => {
-    inlineOrbCount = Math.max(0, inlineOrbCount - 1);
-    syncFloatingVisibility();
-  };
+  requestOrbCue({ occasion: 'chat', action: 'wink', text: '' });
 }
 
 export function registerInlineOrbTarget(el: InlineOrbElement): () => void {
@@ -145,11 +109,19 @@ export function registerInlineOrbTarget(el: InlineOrbElement): () => void {
 }
 
 export function hasInlineOrb(): boolean {
-  return inlineOrbCount > 0;
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-orb-inline]')).some(isElementVisible);
 }
 
 export function isOrbHardBusy(): boolean {
   return hardBusyState !== 'none';
+}
+
+export function resetOrbActivity(): void {
+  if (listenResetTimer !== null) window.clearTimeout(listenResetTimer);
+  listenResetTimer = null;
+  hardBusyState = 'none';
+  currentAutonomousMood = 'normal';
+  markOrbUserActivity();
 }
 
 export function getLastOrbActivityAt(): number {
@@ -220,32 +192,6 @@ export function loadOrbAvatarSdk(): Promise<OrbAvatarGlobal> {
   return sdkPromise;
 }
 
-export function registerOrbInstance(bot: OrbAvatarInstance, agent: OrbAgentBridge): void {
-  if (activeBot && activeBot !== bot) {
-    try {
-      activeBot.destroy();
-    } catch {}
-  }
-  activeBot = bot;
-  activeAgent = agent;
-  syncFloatingVisibility();
-}
-
-export function unregisterOrbInstance(bot: OrbAvatarInstance): void {
-  if (activeBot === bot) {
-    activeBot = null;
-    activeAgent = null;
-  }
-}
-
-export function getOrbBot(): OrbAvatarInstance | null {
-  return activeBot;
-}
-
-export function getOrbAgent(): OrbAgentBridge | null {
-  return activeAgent;
-}
-
 // ======================== Broadcast Action & Lifecycle Helpers ========================
 
 export function orbPlay(action: OrbActionId, opts?: { fromDirector?: boolean }): void {
@@ -260,9 +206,6 @@ export function orbPlay(action: OrbActionId, opts?: { fromDirector?: boolean }):
       t.el.play?.(action);
     } catch {}
   }
-  try {
-    activeBot?.play(action);
-  } catch {}
 }
 
 export function orbPoke(targetEl?: InlineOrbElement | null): OrbActionId {
@@ -277,7 +220,10 @@ export function orbPoke(targetEl?: InlineOrbElement | null): OrbActionId {
     pokeResetTimer = null;
   }, 3400);
 
-  if (targetEl) {
+  if (!targetEl && !hasInlineOrb()) {
+    requestOrbCue({ occasion: 'poke', action, text: step.whisper });
+    return action;
+  } else if (targetEl) {
     try {
       targetEl.play?.(action);
     } catch {}
@@ -297,16 +243,13 @@ export function orbStartWaiting(style: OrbWaitingStyle = 'bloom'): void {
       t.el.startWaiting?.(style);
     } catch {}
   }
-  try {
-    activeBot?.startWaiting(style);
-  } catch {}
 }
 
-export function orbStartListening(throttleMs = 1800): void {
-  const now = Date.now();
+export function orbStartListening(): void {
   markOrbUserActivity();
   currentAutonomousMood = 'normal';
-  if (hardBusyState === 'waiting') return;
+  if (hardBusyState === 'waiting' || hardBusyState === 'speaking' || isOrbReduced() || isOrbQuiet()) return;
+  const continued = hardBusyState === 'listening';
   hardBusyState = 'listening';
   if (listenResetTimer !== null) window.clearTimeout(listenResetTimer);
   listenResetTimer = window.setTimeout(() => {
@@ -317,16 +260,13 @@ export function orbStartListening(throttleMs = 1800): void {
     }
   }, 2600);
 
-  if (now - lastListenAt < throttleMs) return;
-  lastListenAt = now;
+  // Enter the listening pose once per typing burst, not on every keystroke.
+  if (continued) return;
   for (const t of getVisibleInlineTargets()) {
     try {
       t.el.startListening?.();
     } catch {}
   }
-  try {
-    activeBot?.startListening();
-  } catch {}
 }
 
 export function orbSay(
@@ -336,9 +276,7 @@ export function orbSay(
   if (opts?.action) {
     orbPlay(opts.action);
   }
-  try {
-    activeBot?.say(text, opts);
-  } catch {}
+  if (hasInlineOrb()) orbWhisper(text, opts?.durationMs);
 }
 
 export function orbAgentThinking(waitStyle: OrbWaitingStyle = 'bloom'): void {
@@ -356,15 +294,6 @@ export function orbAgentThinking(waitStyle: OrbWaitingStyle = 'bloom'): void {
       }
     } catch {}
   }
-  try {
-    if (waitStyle !== 'bloom') {
-      activeBot?.startWaiting(waitStyle);
-    } else if (activeAgent) {
-      activeAgent.set('thinking');
-    } else {
-      activeBot?.startWaiting(waitStyle);
-    }
-  } catch {}
 }
 
 export function orbAgentTool(): void {
@@ -377,10 +306,6 @@ export function orbAgentTool(): void {
       else t.el.play?.('waiting-wave');
     } catch {}
   }
-  try {
-    if (activeAgent) activeAgent.set('tool');
-    else activeBot?.play('waiting-wave');
-  } catch {}
 }
 
 export function orbAgentFeed(chunk: string): void {
@@ -393,9 +318,6 @@ export function orbAgentFeed(chunk: string): void {
       t.agent?.feed(chunk);
     } catch {}
   }
-  try {
-    activeAgent?.feed(chunk);
-  } catch {}
 }
 
 export function orbAgentDone(): void {
@@ -408,10 +330,6 @@ export function orbAgentDone(): void {
       else t.el.play?.('success');
     } catch {}
   }
-  try {
-    if (activeAgent) activeAgent.set('done');
-    else activeBot?.play('success');
-  } catch {}
 }
 
 export function orbAgentError(severe = false): void {
@@ -426,9 +344,4 @@ export function orbAgentError(severe = false): void {
       else t.el.play?.(fallbackAction);
     } catch {}
   }
-  try {
-    if (severe) activeBot?.play('angry');
-    else if (activeAgent) activeAgent.set('error');
-    else activeBot?.play(fallbackAction);
-  } catch {}
 }

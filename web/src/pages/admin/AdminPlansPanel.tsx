@@ -30,7 +30,7 @@ function formatStorageGb(bytes: number): string {
   return `${mb} MB`;
 }
 
-export function AdminPlansPanel() {
+export function AdminPlansPanel({ refreshVersion }: { refreshVersion: number }) {
   const { notify } = useToast();
   const [plans, setPlans] = useState<AdminOpsPlanItem[]>([]);
   const [costs, setCosts] = useState<Record<string, number>>({});
@@ -60,7 +60,7 @@ export function AdminPlansPanel() {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const openEditor = (p: AdminOpsPlanItem) => {
     setEditing(p);

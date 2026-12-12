@@ -1,64 +1,69 @@
-import { api } from '../core/api';
-import type { Asset, CanvasNode, StudioKind } from '../core/types';
+import { ApiError, request } from '../core/api';
+import type { Asset, StudioKind } from '../core/types';
 
 export interface StudioHandoffPayload {
   projectId: string;
   target: StudioKind;
+  source?: StudioKind | 'produce';
+  refinementId?: string;
   assetId?: string;
+  assetIds?: string[];
   filePath?: string;
   prompt?: string;
+  speed?: number;
   createdAt: number;
 }
 
-let pendingHandoff: StudioHandoffPayload | null = null;
+// Keep navigation data scoped to the current tab, including when storage is unavailable.
+const fallback = new Map<string, StudioHandoffPayload>();
+
+export function studioPath(projectId: string, target: StudioKind) {
+  const path = `/studio/${encodeURIComponent(projectId)}`;
+  const params = new URLSearchParams({ view: 'studio' });
+  if (typeof window !== 'undefined' && window.location.pathname.replace(/^\/v2\//, '/').startsWith(`${path}/`)) {
+    const refinement = new URLSearchParams(window.location.search).get('refinement');
+    if (refinement) params.set('refinement', refinement);
+  }
+  return `${path}/${target}?${params}`;
+}
 
 export function setStudioHandoff(payload: Omit<StudioHandoffPayload, 'createdAt'>) {
-  pendingHandoff = { ...payload, createdAt: Date.now() };
+  const key = `gdai:handoff:${payload.projectId}:${payload.target}`;
+  const value = { ...payload, assetId: payload.assetId || payload.assetIds?.[0], createdAt: Date.now() };
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+    fallback.delete(key);
+  } catch {
+    fallback.set(key, value);
+  }
 }
 
 export function consumeStudioHandoff(projectId: string, target: StudioKind): StudioHandoffPayload | null {
-  if (!pendingHandoff) return null;
-  if (pendingHandoff.projectId !== projectId || pendingHandoff.target !== target) return null;
-  if (Date.now() - pendingHandoff.createdAt > 30_000) {
-    pendingHandoff = null;
-    return null;
-  }
-  const value = pendingHandoff;
-  pendingHandoff = null;
+  const key = `gdai:handoff:${projectId}:${target}`;
+  let value = fallback.get(key);
+  fallback.delete(key);
+  try {
+    const stored = sessionStorage.getItem(key);
+    if (stored) sessionStorage.removeItem(key);
+    if (!value && stored) value = JSON.parse(stored);
+  } catch {}
+  if (!value) return null;
+  if (value.projectId !== projectId || value.target !== target || !Number.isFinite(value.createdAt)) return null;
+  if (Date.now() - value.createdAt > 30_000) return null;
   return value;
 }
 
-/**
- * Appends an image asset cleanly onto the project's cloud Infinite Whiteboard
- * without overwriting any existing nodes or edges.
- */
+// The server appends to the latest board atomically. A lost response can be retried with the same ID.
 export async function pinAssetToProjectCanvas(projectId: string, asset: Asset): Promise<void> {
-  const existing = await api.getProjectCanvas(projectId).catch(() => ({
-    nodes: [] as CanvasNode[],
-    edges: [],
-    viewport: { x: 0, y: 0, zoom: 1 },
-    revision: 0,
-  }));
-  const nodes = Array.isArray(existing.nodes) ? existing.nodes : [];
-  const offset = (nodes.length % 6) * 34;
-  const maxX = nodes.length ? Math.max(...nodes.map((n) => n.x + n.w)) : 40;
-  const placeX = nodes.length ? Math.min(maxX + 36, 980 + offset) : 80 + offset;
-  const nextNode: CanvasNode = {
-    id: `n-img-${Date.now().toString(36)}`,
-    type: 'image',
-    x: placeX,
-    y: 96 + offset,
-    w: 272,
-    h: 228,
-    title: asset.name,
-    text: '跨工坊贴入素材',
-    tone: 'porcelain',
-    assetId: asset.id,
-    imageUrl: asset.url,
-  };
-  await api.saveProjectCanvas(projectId, {
-    nodes: [...nodes, nextNode],
-    edges: existing.edges || [],
-    viewport: existing.viewport || { x: 0, y: 0, zoom: 1 },
+  const operationId = crypto.randomUUID();
+  const pin = () => request(`/api/projects/${encodeURIComponent(projectId)}/canvas/pins`, {
+    method: 'POST',
+    body: { assetId: asset.id, operationId },
   });
+  try {
+    await pin();
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 0 || navigator.onLine === false) throw err;
+    await pin();
+  }
 }

@@ -1,1 +1,0 @@
-import{r as e}from"./rolldown-runtime-BLXQ4ufn.js";import{Ln as t}from"./lucide-vendor-DglgFels.js";import{d as n}from"./index-4SP5qFWG.js";var r=e(t(),1);function i(e,t=`当前内容还有未保存的改动，确定离开吗？`,i){let{registerGuard:a}=n(),o=(0,r.useRef)(i);o.current=i,(0,r.useEffect)(()=>{if(!e)return;let n=a(e=>o.current&&!o.current(e)?null:t);return()=>{n()}},[e,t,a])}export{i as t};

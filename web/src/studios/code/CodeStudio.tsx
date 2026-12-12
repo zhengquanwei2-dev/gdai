@@ -6,46 +6,41 @@ import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import {
   AlertTriangle,
   Blocks,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Columns2,
-  Copy,
-  Download,
-  ExternalLink,
   FileCode2,
   FileDiff,
   History,
-  Maximize2,
-  Monitor,
   Palette,
   PanelLeft,
   Plus,
-  RefreshCw,
   RotateCcw,
   Save,
   Search,
   Send,
-  Share2,
   ShieldCheck,
-  Smartphone,
   Sparkles,
-  Tablet,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
-import { api } from '../../core/api';
+import { api, request } from '../../core/api';
 import { usePersistentDraft } from '../../core/draftStore';
 import { useActiveTasks, useAuth, useTheme, useToast } from '../../core/store';
 import { useRouter } from '../../core/router';
 import { useUnsavedGuard } from '../../core/useUnsavedGuard';
 import { ProjectShareDialog } from '../../ui/ProjectShareDialog';
 import type { ProjectDetail, ProjectVersion } from '../../core/types';
-import { Badge, Button, formatRelativeTime } from '../../ui/Primitives';
+import { Badge, Button } from '../../ui/Primitives';
+import { RowActionMenu } from '../../ui/RowActionMenu';
 import { Modal } from '../../ui/Modal';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { PagePreview } from './PagePreview';
+import { PageShare } from './PageShare';
+import { compareLines, LineChanges, VersionCompare } from './VersionCompare';
+import { inlinePageFiles } from './pageSource';
+import './codeStudio.css';
 
 const CodeAuditModal = lazy(() => import('./CodeAuditModal').then((m) => ({ default: m.CodeAuditModal })));
 const CssThemeInspectorModal = lazy(() =>
@@ -54,7 +49,7 @@ const CssThemeInspectorModal = lazy(() =>
 import { StudioModelPicker } from '../StudioModelPicker';
 import { StudioTaskMonitor, classifyTaskStudio, isTaskActive, isTaskFailedState } from '../StudioTaskMonitor';
 import { consumeStudioHandoff } from '../studioHandoff';
-import { orbPlay, orbStartWaiting } from '../../orb/orbBridge';
+import { orbPlay } from '../../orb/orbBridge';
 import { InlineOrbAvatar } from '../../orb/InlineOrbAvatar';
 
 async function loadLangExt(path: string): Promise<Extension> {
@@ -390,9 +385,17 @@ export function CodeStudio({
     },
   );
   const [saving, setSaving] = useState(false);
+  const [loadingFiles, setLoadingFiles] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [previewError, setPreviewError] = useState('');
+  const [entry, setEntry] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [previewKey, setPreviewKey] = useState(0);
-  const [viewport, setViewport] = useState<'auto' | '1280' | '768' | '375'>('auto');
+  const previewRef = useRef<HTMLIFrameElement | null>(null);
+  const filesRequest = useRef(0);
+  const previewRequest = useRef(0);
+  const [sourceRevision, setSourceRevision] = useState(0);
+  const [fileReadError, setFileReadError] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
@@ -423,7 +426,7 @@ export function CodeStudio({
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
-  const [versions, setVersions] = useState<ProjectVersion[]>([]);
+  const [pageShare, setPageShare] = useState<{ version?: ProjectVersion } | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [newFileName, setNewFileName] = useState('');
@@ -448,9 +451,13 @@ export function CodeStudio({
     const handoff = consumeStudioHandoff(project.id, 'code');
     if (handoff?.filePath) {
       setActiveFile(handoff.filePath);
+      setLayoutMode('split');
+      setMobilePane('code');
     }
     if (handoff?.prompt?.trim()) {
       setAiPrompt(handoff.prompt.trim());
+      setLayoutMode('split');
+      setMobilePane('code');
     }
   }, [project.id, active]);
 
@@ -478,12 +485,18 @@ export function CodeStudio({
   };
 
   const refreshPreview = useCallback(async () => {
+    const sequence = ++previewRequest.current;
+    setPreviewError('');
     setRuntimeErrors([]);
     try {
       const res = await api.getPreviewToken(project.id, 'live');
+      if (sequence !== previewRequest.current) return;
+      setEntry(res.entry);
       setPreviewUrl(res.url);
       setPreviewKey((k) => k + 1);
-    } catch {
+    } catch (err) {
+      if (sequence !== previewRequest.current) return;
+      setPreviewError((err as Error).message);
       setPreviewUrl('');
     }
   }, [project.id]);
@@ -495,6 +508,7 @@ export function CodeStudio({
 
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== previewRef.current?.contentWindow) return;
       const data = ev.data as Record<string, unknown> | null;
       if (!data || typeof data !== 'object' || data.type !== 'moshu-preview-error') return;
       const msg =
@@ -545,24 +559,36 @@ export function CodeStudio({
   );
 
   const loadFiles = useCallback(async () => {
-    let hasHtmlEntry = false;
+    const sequence = ++filesRequest.current;
+    setLoadError('');
     try {
       const res = await api.listSourceFiles(project.id);
+      if (sequence !== filesRequest.current) return;
       const list = res.files || [];
       setFiles(list);
-      hasHtmlEntry = list.some((f) => /\.html?$/i.test(f.path));
+      setOpenTabs((tabs) => tabs.filter((path) => list.some((file) => file.path === path)));
       const cur = activeFileRef.current;
-      if (list.length > 0 && (!cur || !list.some((f) => f.path === cur))) {
-        const preferred = list.find((f) => f.path === 'index.html') || list[0];
+      if (list.length === 0) {
+        setActiveFile('');
+        setContent('');
+        setSavedContent('');
+        setDirty(false);
+      } else if (!cur || !list.some((f) => f.path === cur)) {
+        const preferred = list.find((f) => f.path === 'index.html') || list.find((f) => /\.html?$/i.test(f.path)) || list[0];
         setActiveFile(preferred.path);
       }
-    } catch {
-      setFiles([]);
-    }
-    if (hasHtmlEntry) {
-      refreshPreview();
-    } else {
-      setPreviewUrl('');
+      if (list.some((f) => /\.html?$/i.test(f.path))) {
+        await refreshPreview();
+      } else {
+        previewRequest.current++;
+        setEntry('');
+        setPreviewUrl('');
+        setPreviewError('');
+      }
+    } catch (err) {
+      if (sequence === filesRequest.current) setLoadError((err as Error).message);
+    } finally {
+      if (sequence === filesRequest.current) setLoadingFiles(false);
     }
     api
       .getDiagnostics(project.id)
@@ -574,10 +600,38 @@ export function CodeStudio({
     loadFiles();
   }, [loadFiles]);
 
+  const readWorkingFile = useCallback(async (path: string) => {
+    const cached = dirtyBuffersRef.current.get(path) ?? savedContentsRef.current.get(path);
+    if (cached !== undefined) return cached;
+    const { content } = await api.readSourceFile(project.id, path);
+    if (!savedContentsRef.current.has(path)) savedContentsRef.current.set(path, content);
+    return dirtyBuffersRef.current.get(path) ?? savedContentsRef.current.get(path) ?? content;
+  }, [project.id]);
+
+  const applyWorkingFile = useCallback((path: string, before: string, after: string) => {
+    const current = dirtyBuffersRef.current.get(path) ?? savedContentsRef.current.get(path);
+    if (before !== current) {
+      notify({ tone: 'warning', title: '源码已更新，请重新选择要修改的内容' });
+      return false;
+    }
+    const view = cmViewRef.current;
+    if (activeFileRef.current === path && view) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: after } });
+    } else {
+      if (after === savedContentsRef.current.get(path)) dirtyBuffersRef.current.delete(path);
+      else dirtyBuffersRef.current.set(path, after);
+      fileCacheRef.current.set(path, after);
+      setDirtyFiles(new Set(dirtyBuffersRef.current.keys()));
+      setActiveFile(path);
+    }
+    return true;
+  }, [notify]);
+
   const reloadActiveFileFromServer = useCallback(async (targetPath: string) => {
     if (!targetPath) return;
     try {
       const res = await api.readSourceFile(project.id, targetPath);
+      if (activeFileRef.current !== targetPath) return;
       const nextText = res.content || '';
       dirtyBuffersRef.current.delete(targetPath);
       savedContentsRef.current.set(targetPath, nextText);
@@ -597,16 +651,17 @@ export function CodeStudio({
     } catch {}
   }, [project.id]);
 
-  // TRUE AUTO-SYNC: When an AI coding task completes, automatically reload file tree, changed file content & sandbox preview!
+  // The first task completed after opening an empty project must refresh the preview too.
   useEffect(() => {
-    if (!latestDoneCodeTask) return;
-    const sig = `${latestDoneCodeTask.id}:${latestDoneCodeTask.updatedAt}`;
+    const sig = latestDoneCodeTask ? `${latestDoneCodeTask.id}:${latestDoneCodeTask.updatedAt}` : 'empty';
     if (!syncedCodeTaskRef.current) {
       syncedCodeTaskRef.current = sig;
       return;
     }
-    if (syncedCodeTaskRef.current === sig) return;
+    if (!latestDoneCodeTask || syncedCodeTaskRef.current === sig) return;
     syncedCodeTaskRef.current = sig;
+    fileCacheRef.current.clear();
+    savedContentsRef.current.clear();
 
     const changed = Array.isArray(latestDoneCodeTask.changedFiles) ? latestDoneCodeTask.changedFiles : [];
     if (changed.length > 0) setRecentlyChangedFiles(changed);
@@ -714,13 +769,13 @@ export function CodeStudio({
 
   useEffect(() => {
     if (!activeFile) return;
+    setFileReadError('');
     setOpenTabs((prev) => (prev.includes(activeFile) ? prev : [...prev, activeFile]));
     const cachedBuffered = dirtyBuffersRef.current.get(activeFile);
-    if (cachedBuffered !== undefined) {
-      setContent(cachedBuffered);
-      setSavedContent(savedContentsRef.current.get(activeFile) ?? '');
-      setDirty(true);
-    }
+    const cachedSaved = savedContentsRef.current.get(activeFile) ?? '';
+    setContent(cachedBuffered ?? cachedSaved);
+    setSavedContent(cachedSaved);
+    setDirty(cachedBuffered !== undefined);
     let alive = true;
     api
       .readSourceFile(project.id, activeFile)
@@ -758,25 +813,29 @@ export function CodeStudio({
           window.requestAnimationFrame(() => jumpToEditorLine(ln));
         }
       })
-      .catch(() => {});
+      .catch((err) => { if (alive) setFileReadError((err as Error).message); });
     return () => {
       alive = false;
     };
-  }, [project.id, activeFile, jumpToEditorLine]);
+  }, [project.id, activeFile, jumpToEditorLine, sourceRevision]);
 
   const handleSave = useCallback(async () => {
-    if (!activeFile || saving) return;
+    if (!activeFile || saving || !dirty || fileReadError) return;
     setSaving(true);
     try {
       await api.writeSourceFile(project.id, activeFile, content);
-      dirtyBuffersRef.current.delete(activeFile);
+      const latest = dirtyBuffersRef.current.get(activeFile) ?? savedContentsRef.current.get(activeFile);
+      if (latest === content) dirtyBuffersRef.current.delete(activeFile);
+      else if (latest !== undefined) dirtyBuffersRef.current.set(activeFile, latest);
       savedContentsRef.current.set(activeFile, content);
       setDirtyFiles(new Set(dirtyBuffersRef.current.keys()));
-      setSavedContent(content);
-      setDirty(false);
+      if (activeFileRef.current === activeFile) {
+        setSavedContent(content);
+        setDirty(dirtyBuffersRef.current.has(activeFile));
+      }
       orbPlay('code');
       notify({ tone: 'success', title: `已保存 ${activeFile}` });
-      await refreshPreview();
+      if (entry || /\.html?$/i.test(activeFile)) await refreshPreview();
       api
         .getDiagnostics(project.id)
         .then((d) => setDiagnostics(d.issues || []))
@@ -786,7 +845,7 @@ export function CodeStudio({
     } finally {
       setSaving(false);
     }
-  }, [project.id, activeFile, content, saving, notify, refreshPreview]);
+  }, [project.id, activeFile, content, saving, dirty, fileReadError, entry, notify, refreshPreview]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -819,7 +878,7 @@ export function CodeStudio({
 
     const langComp = langCompartmentRef.current;
     const state = EditorState.create({
-      doc: content,
+      doc: dirtyBuffersRef.current.get(activeFile) ?? savedContentsRef.current.get(activeFile) ?? '',
       extensions: [
         lineNumbers(),
         highlightActiveLine(),
@@ -884,12 +943,13 @@ export function CodeStudio({
       cmViewRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeFile, resolvedTheme]);
+  }, [activeFile, resolvedTheme, sourceRevision]);
 
   // Ctrl+S & Ctrl+Shift+F shortcuts inside IDE (only when CodeStudio tab is active!)
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSave();
@@ -902,13 +962,19 @@ export function CodeStudio({
     return () => window.removeEventListener('keydown', onKey);
   }, [active, handleSave]);
 
+  const createSource = (path: string, text: string) => request(
+    `/api/projects/${encodeURIComponent(project.id)}/source/${path.split('/').map(encodeURIComponent).join('/')}`,
+    { method: 'PUT', body: { content: text, createOnly: true } },
+  );
+
   const createStarterSite = async () => {
     try {
-      await api.writeSourceFile(project.id, 'index.html', STARTER_HTML);
+      await createSource('index.html', STARTER_HTML);
       await onRefresh();
       await loadFiles();
       setActiveFile('index.html');
-      notify({ tone: 'success', title: '已初始化 starter index.html 与实时预览' });
+      setMobilePane('preview');
+      notify({ tone: 'success', title: '已创建示范网页' });
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
     }
@@ -962,31 +1028,7 @@ export function CodeStudio({
     }
   };
 
-  const diffRows = useMemo(() => {
-    const a = savedContent.split('\n');
-    const b = content.split('\n');
-    const maxLen = Math.max(a.length, b.length);
-    const out: Array<{ line: number; kind: 'same' | 'add' | 'del'; text: string }> = [];
-    for (let i = 0; i < maxLen; i++) {
-      if (a[i] === b[i]) {
-        if (a[i] !== undefined) out.push({ line: i + 1, kind: 'same', text: a[i] });
-      } else {
-        if (a[i] !== undefined) out.push({ line: i + 1, kind: 'del', text: a[i] });
-        if (b[i] !== undefined) out.push({ line: i + 1, kind: 'add', text: b[i] });
-      }
-    }
-    return out;
-  }, [savedContent, content]);
-
-  const diffStats = useMemo(() => {
-    let added = 0;
-    let removed = 0;
-    for (const r of diffRows) {
-      if (r.kind === 'add') added++;
-      if (r.kind === 'del') removed++;
-    }
-    return { added, removed };
-  }, [diffRows]);
+  const diffStats = useMemo(() => compareLines(savedContent, content), [savedContent, content]);
 
   const insertSnippet = (code: string) => {
     const view = cmViewRef.current;
@@ -997,22 +1039,19 @@ export function CodeStudio({
     notify({ tone: 'success', title: '已插入代码片段至光标处' });
   };
 
+  const buildStandalone = async () => {
+    if (!entry) throw new Error('请先创建网页入口');
+    const source = await readWorkingFile(entry);
+    const paths = new Set(files.map((file) => file.path));
+    return inlinePageFiles(source, entry, async (path) => {
+      if (!paths.has(path)) throw new Error(`缺少网页引用的文件 ${path}`);
+      return readWorkingFile(path);
+    });
+  };
+
   const exportStandaloneHtml = async () => {
     try {
-      const htmlRes = await api.readSourceFile(project.id, 'index.html');
-      let out = htmlRes.content || '';
-      try {
-        const cssRes = await api.readSourceFile(project.id, 'style.css');
-        if (cssRes.content) {
-          out = out.replace(/<link[^>]+style\.css[^>]*>/i, `<style>\n${cssRes.content}\n</style>`);
-        }
-      } catch {}
-      try {
-        const jsRes = await api.readSourceFile(project.id, 'app.js');
-        if (jsRes.content) {
-          out = out.replace(/<script[^>]+app\.js[^>]*><\/script>/i, `<script>\n${jsRes.content}\n</script>`);
-        }
-      } catch {}
+      const out = await buildStandalone();
       const blob = new Blob([out], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1022,9 +1061,26 @@ export function CodeStudio({
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       orbPlay('bounce');
       notify({ tone: 'success', title: '已打包导出独立单页 HTML' });
-    } catch {
-      notify({ tone: 'warning', title: '请先创建 index.html 入口文件' });
+    } catch (err) {
+      notify({ tone: 'error', title: '导出失败', description: (err as Error).message });
     }
+  };
+
+  const restoreVersion = async (version: ProjectVersion) => {
+    if (saving) throw new Error('请等待文件保存完成');
+    await api.restoreVersion(project.id, version.id);
+    fileCacheRef.current.clear();
+    savedContentsRef.current.clear();
+    dirtyBuffersRef.current.clear();
+    setDirtyFiles(new Set());
+    setRecentlyChangedFiles([]);
+    setRemoteUpdatedNotice(false);
+    setDirty(false);
+    setActiveFile('');
+    await loadFiles();
+    setSourceRevision((value) => value + 1);
+    notify({ tone: 'success', title: `已恢复到版本 v${version.number}` });
+    void onRefresh().catch(() => {});
   };
 
   const startResizeSplit = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1054,11 +1110,9 @@ export function CodeStudio({
   };
 
   const lineCount = useMemo(() => (content ? content.split('\n').length : 0), [content]);
-  const iframeWidth =
-    viewport === '375' ? 375 : viewport === '768' ? 768 : viewport === '1280' ? 1280 : '100%';
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div className="gd-web-studio">
       {(monitoredCodeTask || remoteUpdatedNotice) && (
         <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-hairline)', background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
           {monitoredCodeTask && (
@@ -1132,7 +1186,10 @@ export function CodeStudio({
             role="tab"
             aria-selected={mobilePane === id}
             className={`ms-tab ${mobilePane === id ? 'is-active' : ''}`}
-            onClick={() => setMobilePane(id)}
+            onClick={() => {
+              if (id !== 'preview') setLayoutMode('split');
+              setMobilePane(id);
+            }}
           >
             {label}
           </button>
@@ -1150,7 +1207,6 @@ export function CodeStudio({
       }
     >
       {/* Left File Explorer */}
-      {layoutMode === 'split' && (
       <aside className={`ms-ide-files ${!filesOpen ? 'is-desktop-hidden' : ''}`} aria-label="源码文件树">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
           <strong style={{ fontSize: '0.86rem' }}>项目文件 ({files.length})</strong>
@@ -1162,13 +1218,7 @@ export function CodeStudio({
               size="icon"
               variant="ghost"
               aria-label="查看历史版本"
-              onClick={async () => {
-                setVersionsOpen(true);
-                try {
-                  const v = await api.listVersions(project.id);
-                  setVersions(v.versions || []);
-                } catch {}
-              }}
+              onClick={() => setVersionsOpen(true)}
             >
               <History size={15} />
             </Button>
@@ -1188,7 +1238,7 @@ export function CodeStudio({
                   type="button"
                   className={`ms-nav-item ${activeFile === f.path ? 'is-active' : ''}`}
                   style={{ flex: 1, minBlockSize: 34, fontSize: '0.83rem' }}
-                  onClick={() => setActiveFile(f.path)}
+                  onClick={() => { setActiveFile(f.path); setMobilePane('code'); }}
                 >
                   <FileCode2 size={14} style={{ flexShrink: 0 }} />
                   <span className="ms-nav-item-label">{f.path}</span>
@@ -1209,10 +1259,8 @@ export function CodeStudio({
           )}
         </div>
       </aside>
-      )}
 
       {/* Center Code Editor */}
-      {layoutMode === 'split' && (
       <section className="ms-ide-editor" aria-label="代码编辑器">
         <div className="ms-ide-editor-bar" tabIndex={0} role="toolbar" aria-label="编辑器操作栏">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexShrink: 1 }}>
@@ -1247,29 +1295,31 @@ export function CodeStudio({
             >
               <Search size={13} /> <span className="ms-ide-tool-label">全局搜索</span>
             </Button>
-            <Button size="sm" variant="ghost" disabled={!files.length} onClick={() => setCssInspectorOpen(true)} title="可视化修改 CSS 颜色" aria-label="调色">
+            <Button className="gd-editor-extra" size="sm" variant="ghost" disabled={!files.length} onClick={() => setCssInspectorOpen(true)} title="可视化修改 CSS 颜色" aria-label="调色">
               <Palette size={13} /> <span className="ms-ide-tool-label">调色</span>
             </Button>
-            <Button size="sm" variant="ghost" disabled={!files.length} onClick={() => setAuditOpen(true)} title="工程与无障碍健康体检" aria-label="体检">
+            <Button className="gd-editor-extra" size="sm" variant="ghost" disabled={!files.length} onClick={() => setAuditOpen(true)} title="工程与无障碍健康体检" aria-label="体检">
               <ShieldCheck size={13} /> <span className="ms-ide-tool-label">体检</span>
-            </Button>
-            <Button size="sm" variant="ghost" disabled={!activeFile} onClick={() => setSnippetsOpen(true)} title="插入快捷组件片段" aria-label="片段">
-              <Blocks size={13} /> <span className="ms-ide-tool-label">片段</span>
-            </Button>
-            <Button size="sm" variant="ghost" disabled={!activeFile} onClick={formatActiveFile} title="格式化排版" aria-label="排版">
-              <Sparkles size={13} /> <span className="ms-ide-tool-label">排版</span>
             </Button>
             <Button size="sm" variant="ghost" disabled={!activeFile} onClick={() => setDiffOpen(true)} title="查看与上次保存的代码差异" aria-label="对比">
               <FileDiff size={13} /> <span className="ms-ide-tool-label">对比</span>
               {(diffStats.added > 0 || diffStats.removed > 0) && (
-                <span style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)' }}>
+                <span className="gd-editor-extra" style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)' }}>
                   +{diffStats.added}/-{diffStats.removed}
                 </span>
               )}
             </Button>
-            <Button size="sm" variant="primary" disabled={!activeFile || !dirty || saving} onClick={handleSave}>
+            <Button size="sm" variant="primary" disabled={!activeFile || !dirty || saving || Boolean(fileReadError)} onClick={handleSave}>
               <Save size={14} /> {saving ? '保存中…' : '保存'}
             </Button>
+            <RowActionMenu ariaLabel="更多编辑操作" actions={[
+              { id: 'create', label: '新建源码文件', icon: <Plus size={15} />, onSelect: () => setNewFileOpen(true) },
+              { id: 'palette', label: '调色', icon: <Palette size={15} />, disabled: !files.length, onSelect: () => setCssInspectorOpen(true) },
+              { id: 'audit', label: '体检', icon: <ShieldCheck size={15} />, disabled: !files.length, onSelect: () => setAuditOpen(true) },
+              { id: 'insert', label: '插入代码片段', icon: <Blocks size={15} />, disabled: !activeFile, onSelect: () => setSnippetsOpen(true) },
+              { id: 'format', label: '格式化排版', icon: <Sparkles size={15} />, disabled: !activeFile, onSelect: formatActiveFile },
+              { id: 'versions', label: '版本对比', icon: <History size={15} />, onSelect: () => setVersionsOpen(true) },
+            ]} />
           </div>
         </div>
 
@@ -1355,7 +1405,10 @@ export function CodeStudio({
           </div>
         )}
 
-        {files.length === 0 ? (
+        {fileReadError && activeFile && <div className="gd-page-warning" role="alert">{fileReadError}</div>}
+        {loadingFiles || loadError ? (
+          <div className="gd-web-empty" role="status">{loadError || '读取项目文件…'}{loadError && <Button onClick={loadFiles}>重试</Button>}</div>
+        ) : files.length === 0 ? (
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24, textAlign: 'center' }}>
             <FileCode2 size={34} style={{ color: 'var(--brand)', opacity: 0.9 }} />
             <div>
@@ -1422,6 +1475,7 @@ export function CodeStudio({
 
         <form
           onSubmit={handleAiEdit}
+          className="gd-code-assistant"
           style={{
             padding: '8px 12px',
             borderTop: '1px solid var(--border-hairline)',
@@ -1434,7 +1488,6 @@ export function CodeStudio({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <StudioModelPicker role="coding" project={project} onChanged={onRefresh} compact />
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: '1 1 200px' }}>
-              <span className="ms-hint" style={{ fontSize: '0.72rem', flexShrink: 0 }}>快捷指令：</span>
               {['优化移动端响应式排版', '补充深浅主题切换', '增加平滑悬停微动效'].map((tip) => (
                 <button
                   key={tip}
@@ -1448,7 +1501,7 @@ export function CodeStudio({
               ))}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="gd-code-command">
             <InlineOrbAvatar
               size={46}
               elevated
@@ -1462,14 +1515,14 @@ export function CodeStudio({
             <input
               id="ide-ai-input"
               className="ms-input"
-              style={{ minBlockSize: 34, fontSize: '0.83rem', minWidth: 260, flex: '1 1 320px' }}
+              style={{ minBlockSize: 34, fontSize: '0.83rem', minWidth: 0, flex: 1 }}
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder="输入修改需求，如「改为主色天青并加暗色切换」…"
               aria-label="小果冻结对编程指令"
             />
             <Button type="submit" size="sm" variant="primary" disabled={aiBusy || Boolean(activeCodeTask) || !aiPrompt.trim()}>
-              <Send size={13} /> {activeCodeTask ? '编程执行中…' : aiBusy ? '派发中…' : '让小果冻修改'}
+              <Send size={13} /> {activeCodeTask ? '执行中' : aiBusy ? '派发中' : '发送'}
             </Button>
           </div>
         </form>
@@ -1488,7 +1541,7 @@ export function CodeStudio({
           }}
         >
           <span>{lineCount} 行 · {content.length} 字符</span>
-          <span>Ctrl+S 保存 · Ctrl+Shift+F 全局搜索</span>
+          <span>{dirtyFiles.size ? `${dirtyFiles.size} 个文件未保存` : activeFile}</span>
         </div>
 
         {diagnostics.length > 0 && (
@@ -1502,7 +1555,6 @@ export function CodeStudio({
           </div>
         )}
       </section>
-      )}
 
       {/* Draggable Split Resizer Handle */}
       {layoutMode === 'split' && (
@@ -1524,120 +1576,37 @@ export function CodeStudio({
         />
       )}
 
-      {/* Right HTTPS Signed Sandbox Responsive Preview */}
       <section className="ms-ide-preview" aria-label="多端实时沙箱预览">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', padding: '8px 12px', background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-hairline)', gap: 6 }}>
-          <div className="ms-ide-viewport-switcher" role="group" aria-label="切换预览视口宽度" style={{ flexWrap: 'wrap' }}>
-            {(
-              [
-                { id: 'auto', label: '自适应', icon: <Monitor size={13} /> },
-                { id: '1280', label: '1280px', icon: <Monitor size={13} /> },
-                { id: '768', label: '768px', icon: <Tablet size={13} /> },
-                { id: '375', label: '375px', icon: <Smartphone size={13} /> },
-              ] as const
-            ).map((vp) => (
-              <Button
-                key={vp.id}
-                size="sm"
-                variant={viewport === vp.id ? 'primary' : 'ghost'}
-                aria-pressed={viewport === vp.id}
-                aria-label={`预览视口 ${vp.label}`}
-                style={{ minBlockSize: 28, padding: '2px 8px', fontSize: '0.75rem' }}
-                onClick={() => setViewport(vp.id)}
-              >
-                {vp.icon} {vp.label}
+        <PagePreview
+          title={project.title}
+          entry={entry}
+          url={previewUrl}
+          revision={previewKey + sourceRevision}
+          frameRef={previewRef}
+          dirtyFiles={dirtyFiles}
+          read={readWorkingFile}
+          apply={applyWorkingFile}
+          expanded={layoutMode === 'preview'}
+          toggleExpanded={() => setLayoutMode((mode) => (mode === 'split' ? 'preview' : 'split'))}
+          onRefresh={() => { void refreshPreview(); }}
+          onShare={() => setPageShare({})}
+          onHistory={() => setVersionsOpen(true)}
+          onDownload={() => { void exportStandaloneHtml(); }}
+        >
+          <div style={{ margin: 'auto', textAlign: 'center', padding: 24, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+            {previewError && <span className="gd-page-warning" role="alert">{previewError}</span>}
+            <span className="ms-hint">
+              {files.length === 0
+                ? '初始化或新建 index.html 后，此处将实时呈现多端预览'
+                : '尚无可预览网页入口（需包含 index.html）'}
+            </span>
+            {files.length > 0 && (
+              <Button size="sm" variant="secondary" onClick={createStarterSite}>
+                一键创建可预览首页
               </Button>
-            ))}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label="公开分享预览链接"
-              title="生成公开只读预览链接"
-              onClick={() => setShareOpen(true)}
-            >
-              <Share2 size={14} /> 公开分享
-            </Button>
-            <Button size="icon" variant="ghost" aria-label="导出独立单页 HTML" title="打包导出单页 HTML" onClick={exportStandaloneHtml}>
-              <Download size={15} />
-            </Button>
-            <Button
-              size="icon"
-              variant={layoutMode === 'preview' ? 'primary' : 'ghost'}
-              aria-label={layoutMode === 'preview' ? '恢复分屏代码编辑' : '放大预览视图'}
-              title={layoutMode === 'preview' ? '恢复分屏代码编辑' : '全宽预览'}
-              onClick={() => setLayoutMode((m) => (m === 'split' ? 'preview' : 'split'))}
-            >
-              {layoutMode === 'preview' ? <Columns2 size={15} /> : <Maximize2 size={15} />}
-            </Button>
-            <Button size="icon" variant="ghost" aria-label="刷新预览" onClick={refreshPreview}>
-              <RefreshCw size={15} />
-            </Button>
-            {previewUrl && (
-              <a className="ms-btn ms-btn-ghost ms-btn-icon" href={previewUrl} target="_blank" rel="noopener noreferrer" aria-label="新窗口打开预览">
-                <ExternalLink size={15} />
-              </a>
             )}
           </div>
-        </div>
-
-        <div
-          className="ms-ide-preview-stage"
-          style={{ flex: 1, minHeight: 0, display: 'flex', justifyContent: 'flex-start', padding: viewport === 'auto' ? 0 : 14, overflow: 'auto' }}
-        >
-          {previewUrl ? (
-            viewport === '375' ? (
-              <div className="ms-device-bezel" style={{ width: 399, flexShrink: 0, marginInline: 'auto' }}>
-                <div className="ms-device-notch" aria-hidden="true" />
-                <iframe
-                  key={previewKey}
-                  title={`${project.title} 实时预览 (375px)`}
-                  src={previewUrl}
-                  style={{
-                    width: 375,
-                    flex: 1,
-                    border: 'none',
-                    borderRadius: 22,
-                    background: '#ffffff',
-                    marginInline: 'auto',
-                  }}
-                />
-                <div className="ms-device-homebar" aria-hidden="true" />
-              </div>
-            ) : (
-              <iframe
-                key={previewKey}
-                title={`${project.title} 实时预览`}
-                src={previewUrl}
-                style={{
-                  width: iframeWidth,
-                  flexShrink: 0,
-                  marginInline: 'auto',
-                  height: '100%',
-                  border: viewport === 'auto' ? 'none' : '1px solid var(--border-strong)',
-                  borderRadius: viewport === 'auto' ? 0 : 16,
-                  background: '#ffffff',
-                  boxShadow: viewport === 'auto' ? 'none' : 'var(--shadow-md)',
-                }}
-              />
-            )
-          ) : (
-            <div style={{ margin: 'auto', textAlign: 'center', padding: 24, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
-              <span className="ms-hint">
-                {files.length === 0
-                  ? '初始化或新建 index.html 后，此处将实时呈现多端预览'
-                  : '尚无可预览网页入口（需包含 index.html）'}
-              </span>
-              {files.length > 0 && (
-                <Button size="sm" variant="secondary" onClick={createStarterSite}>
-                  一键创建可预览首页
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-
+        </PagePreview>
         {/* Collapsible Preview Console & Client-side Syntax Hints */}
         <div
           style={{
@@ -1887,9 +1856,22 @@ export function CodeStudio({
         </div>
       </Modal>
 
-      {/* Public Preview Share Modal */}
+      {pageShare && (
+        <PageShare
+          project={project}
+          entry={pageShare.version?.entry || entry}
+          version={pageShare.version}
+          hasDraft={dirtyFiles.size > 0}
+          build={buildStandalone}
+          close={() => setPageShare(null)}
+          manage={() => {
+            setPageShare(null);
+            setShareOpen(true);
+          }}
+          onRefresh={onRefresh}
+        />
+      )}
       <ProjectShareDialog project={shareOpen ? project : null} onClose={() => setShareOpen(false)} />
-
       {/* New File Modal */}
       <Modal open={newFileOpen} onOpenChange={setNewFileOpen} title="新建源码文件">
         <form
@@ -2043,50 +2025,22 @@ export function CodeStudio({
             当前文件内容与云端已保存版本完全一致，暂无差异。
           </div>
         ) : (
-          <div className="ms-diff-table" tabIndex={0} aria-label="代码逐行差异对比列表">
-            {diffRows.map((row, idx) => (
-              <div key={idx} className={`ms-diff-line ${row.kind === 'add' ? 'is-add' : row.kind === 'del' ? 'is-del' : ''}`}>
-                <span style={{ color: 'var(--ink-muted)', userSelect: 'none' }}>{row.line}</span>
-                <span style={{ fontWeight: 800, color: row.kind === 'add' ? '#15803d' : row.kind === 'del' ? '#b91c1c' : 'var(--ink-muted)' }}>
-                  {row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' '}
-                </span>
-                <span>{row.text}</span>
-              </div>
-            ))}
-          </div>
+          <LineChanges diff={diffStats} />
         )}
       </Modal>
 
-      {/* Version History Modal */}
-      <Modal open={versionsOpen} onOpenChange={setVersionsOpen} title="项目代码版本时间轴" description="一键回滚至任意历史快照版本">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {versions.length === 0 ? (
-            <div className="ms-hint">暂无已归档的版本快照</div>
-          ) : (
-            versions.map((v) => (
-              <div key={v.id} className="ms-card" style={{ padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div>
-                  <strong>版本 v{v.number}</strong>
-                  <div className="ms-hint">{v.summary || v.entry || '快照'} · {formatRelativeTime(v.createdAt)}</div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={async () => {
-                    await api.restoreVersion(project.id, v.id);
-                    notify({ tone: 'success', title: `已恢复到版本 v${v.number}` });
-                    setVersionsOpen(false);
-                    await loadFiles();
-                  }}
-                >
-                  恢复此版本
-                </Button>
-              </div>
-            ))
-          )}
-        </div>
-      </Modal>
-
+      {versionsOpen && (
+        <VersionCompare
+          projectId={project.id}
+          files={files}
+          activePath={entry || activeFile}
+          dirtyCount={dirtyFiles.size}
+          read={readWorkingFile}
+          restore={restoreVersion}
+          share={(version) => setPageShare({ version })}
+          close={() => setVersionsOpen(false)}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(pendingDeletePath)}
         onOpenChange={(v) => { if (!v) setPendingDeletePath(null); }}

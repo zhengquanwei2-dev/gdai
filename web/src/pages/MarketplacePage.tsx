@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, Eye, Heart, Monitor, Plus, Search, Smartphone, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
-import { api } from '../core/api';
+import { Copy, Eye, Heart, Monitor, Pencil, Plus, Search, Smartphone, Sparkles, Square, Trash2, Undo2, Volume2 } from 'lucide-react';
+import { api, request } from '../core/api';
 import { copyText } from '../core/clipboard';
-import { readBrandStorage, writeBrandStorage } from '../core/storage';
-import { playChime } from '../core/sound';
+import { playChime, speakText, stopSpeech } from '../core/sound';
+import { useShowcaseReactions } from '../showcase/useShowcaseReactions';
 import { useAuth, useProjects, useToast } from '../core/store';
 import { useRouter } from '../core/router';
-import type { MarketplaceItem, StudioKind } from '../core/types';
+import type { MarketplaceItem, PublicMarketplaceItem, StudioKind } from '../core/types';
+import { licenseNames, SubmissionDialog, SubmissionFiles, type Submission } from '../ui/SubmissionDialog';
 import { Badge, Button, EmptyState, SegmentedTabs } from '../ui/Primitives';
 import { CardGridSkeleton } from '../ui/Skeleton';
 import { TemplateCover } from '../ui/TemplateCover';
-import { Modal } from '../ui/Modal';
+import { ConfirmModal, Modal } from '../ui/Modal';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { orbPlay } from '../orb/orbBridge';
 import { setStudioHandoff } from '../studios/studioHandoff';
+
+type Entry = PublicMarketplaceItem | Submission;
+const statusNames = { private: '仅自己可见', pending: '待审核', approve: '已公开', reject: '已退回', withdrawn: '已撤回' };
 
 function sanitizeBrandText(text: string): string {
   return text.replace(/模枢\s*AI|模枢工坊|模枢/g, '果冻AI');
@@ -64,14 +68,14 @@ export function MarketplacePage() {
   const { notify } = useToast();
 
   const initQuery = useMemo(() => new URLSearchParams(window.location.search), []);
-  const [items, setItems] = useState<MarketplaceItem[]>([]);
+  const [items, setItems] = useState<Entry[]>([]);
   const [kind, setKind] = useState<'all' | 'chat' | 'image' | 'code' | 'speech' | 'workflow'>(() => {
     const k = initQuery.get('kind');
     return k === 'chat' || k === 'image' || k === 'code' || k === 'speech' || k === 'workflow' ? k : 'all';
   });
   const [categoryFilter, setCategoryFilter] = useState<string>(() => initQuery.get('cat') || 'all');
   const [sortBy, setSortBy] = useState<'featured' | 'popular' | 'newest'>('featured');
-  const [mineOnly, setMineOnly] = useState(false);
+  const [mineOnly, setMineOnly] = useState(() => initQuery.get('mine') === '1');
   const [search, setSearch] = useState(() => initQuery.get('q') || '');
   const [debouncedSearch, setDebouncedSearch] = useState(() => (initQuery.get('q') || '').trim());
   useEffect(() => {
@@ -79,16 +83,15 @@ export function MarketplacePage() {
     return () => window.clearTimeout(t);
   }, [search]);
   const [loading, setLoading] = useState(true);
-  const [rights,setRights]=useState(false);
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [previewItem, setPreviewItem] = useState<MarketplaceItem | null>(null);
+  const [editing, setEditing] = useState<Submission | 'new' | null>(() => initQuery.get('publish') === '1' ? 'new' : null);
+  const [deleting, setDeleting] = useState<Submission | null>(null);
+  const [previewItem, setPreviewItem] = useState<Entry | null>(null);
+  const [revision, setRevision] = useState(0);
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [auditionPlaying, setAuditionPlaying] = useState(false);
 
   const stopAudition = useCallback(() => {
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {}
+    stopSpeech('marketplace');
     setAuditionPlaying(false);
   }, []);
 
@@ -101,13 +104,7 @@ export function MarketplacePage() {
 
   useEffect(() => () => stopAudition(), [stopAudition]);
   const [favOnly, setFavOnly] = useState(() => initQuery.get('fav') === '1' || initQuery.get('fav') === 'true');
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      return JSON.parse(readBrandStorage('fav-templates') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const { favorites, toggleFavorite, busy, notice } = useShowcaseReactions(user?.id);
 
   useEffect(() => {
     const qs = new URLSearchParams();
@@ -115,11 +112,12 @@ export function MarketplacePage() {
     if (categoryFilter !== 'all') qs.set('cat', categoryFilter);
     if (search.trim()) qs.set('q', search.trim());
     if (favOnly) qs.set('fav', '1');
+    if (mineOnly) qs.set('mine', '1');
     const next = qs.toString() ? `${window.location.pathname}?${qs.toString()}` : window.location.pathname;
     if (`${window.location.pathname}${window.location.search}` !== next) {
       window.history.replaceState(null, '', next);
     }
-  }, [kind, categoryFilter, search, favOnly]);
+  }, [kind, categoryFilter, search, favOnly, mineOnly]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -135,19 +133,6 @@ export function MarketplacePage() {
       setCategoryFilter('all');
     }
   }, [categories, categoryFilter, items.length]);
-
-  const toggleFav = (id: string) => {
-    setFavorites((prev) => {
-      const adding = !prev.includes(id);
-      const next = adding ? [...prev, id] : prev.filter((x) => x !== id);
-      try {
-        writeBrandStorage('fav-templates', JSON.stringify(next));
-      } catch {}
-      playChime('pop');
-      if (adding) orbPlay('love');
-      return next;
-    });
-  };
 
   const visibleItems = useMemo(() => {
     const filtered = items.filter((i) => {
@@ -166,74 +151,52 @@ export function MarketplacePage() {
     return sorted;
   }, [items, favOnly, favorites, categoryFilter, sortBy]);
 
-  const [title, setTitle] = useState('');
-  const [summary, setSummary] = useState('');
-  const [pubKind, setPubKind] = useState<'chat' | 'image' | 'code' | 'speech' | 'workflow'>('chat');
-  const [category, setCategory] = useState('效率策划');
-  const [prompt, setPrompt] = useState('');
-  const [visibility, setVisibility] = useState<'private' | 'public'>('private');
-
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const query = new URLSearchParams();
+    if (kind !== 'all') query.set('kind', kind);
+    if (debouncedSearch) query.set('q', debouncedSearch);
+    if (mineOnly) query.set('mine', '1');
     setLoading(true);
+    setItems([]);
+    request<{ items: Entry[] }>(`/api/marketplace?${query}`, { signal })
+      .then((res) => { if (!signal.aborted) setItems(res.items); })
+      .catch((err) => { if (!signal.aborted) notify({ tone: 'error', title: err.message }); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [kind, debouncedSearch, mineOnly, notify, revision, user?.id]);
+
+  const reload = () => setRevision((value) => value + 1);
+  const withdraw = async (item: Submission) => {
     try {
-      const res = await api.listMarketplace({
-        kind: kind === 'all' ? undefined : kind,
-        q: debouncedSearch || undefined,
-        mine: mineOnly,
+      await request(`/api/marketplace/${item.id}/withdraw`, {
+        method: 'POST', body: { reviewRevision: item.reviewRevision },
       });
-      setItems(res.items || []);
+      notify({ tone: 'success', title: '投稿已撤回，原稿已保留' });
+      reload();
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
-    } finally {
-      setLoading(false);
     }
-  }, [kind, debouncedSearch, mineOnly, notify]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  };
 
   const handleRemix = async (tpl: MarketplaceItem, _ev?: React.MouseEvent) => {
     try {
-      const res = await api.remixMarketplaceItem(tpl.id);
+      const res = await api.remixMarketplaceItem(tpl.id, { original: 'reviewState' in tpl });
       const targetStudio: StudioKind = (res.studio as StudioKind) || 'chat';
-      const tplPrompt = typeof tpl.payload?.prompt === 'string' ? tpl.payload.prompt.trim() : '';
+      const tplPrompt = typeof res.template.payload?.prompt === 'string' ? res.template.payload.prompt.trim() : '';
       if (tplPrompt && (targetStudio === 'chat' || targetStudio === 'image' || targetStudio === 'code' || targetStudio === 'speech')) {
         setStudioHandoff({ projectId: res.project.id, target: targetStudio, prompt: tplPrompt });
       }
       await refreshProjects();
       orbPlay('bounce');
+      playChime('create');
       notify({ tone: 'success', title: `已一键复刻「${tpl.title}」` });
       navigate({
         page: 'studio',
         projectId: res.project.id,
         studio: targetStudio,
       });
-    } catch (err) {
-      notify({ tone: 'error', title: (err as Error).message });
-    }
-  };
-
-  const handlePublish = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!title.trim()) return;
-    try {
-      await api.createMarketplaceItem({
-        title: title.trim(),
-        summary: summary.trim(),
-        kind: pubKind,
-        category: category.trim() || '自定义模板',
-        visibility,
-        ...(visibility==='public'?{license:'remix',rightsConfirmed:rights}:{}),
-        payload: { studio: pubKind, prompt: prompt.trim() },
-      });
-      setRights(false);
-      setPublishOpen(false);
-      setTitle('');
-      setSummary('');
-      setPrompt('');
-      notify({ tone: 'success', title: visibility==='public'?'已交给管理员审核，审核通过后将公开':'已保存为私人模板' });
-      load();
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
     }
@@ -246,11 +209,11 @@ export function MarketplacePage() {
           <InlineOrbAvatar size={68} elevated initialAction="celebrate" clickAction="sparkle" openQuickChat label="模板市场 AI 向导" />
           <div>
             <h1>灵感与模板市场</h1>
-            <p>精选网页作品、商业海报方案、多角色配音剧本与自动化流程，支持预览试听并一键复刻。</p>
+            <p>网页、海报、配音剧本和工作流</p>
           </div>
         </div>
-        <Button variant="primary" onClick={() => setPublishOpen(true)}>
-          <Plus size={16} /> 发布个人模板
+        <Button variant="primary" onClick={() => setEditing('new')}>
+          <Plus size={16} /> 新建模板或投稿
         </Button>
       </div>
 
@@ -294,11 +257,20 @@ export function MarketplacePage() {
             variant={favOnly ? 'primary' : 'secondary'}
             size="sm"
             aria-pressed={favOnly}
-            onClick={() => setFavOnly((v) => !v)}
+            onClick={() => { setFavOnly((v) => !v); setMineOnly(false); }}
           >
-            <Heart size={14} /> 收藏 ({favorites.length})
+            <Heart size={14} /> 我的收藏
+          </Button>
+          <Button
+            variant={mineOnly ? 'primary' : 'secondary'}
+            size="sm"
+            aria-pressed={mineOnly}
+            onClick={() => { setMineOnly((v) => !v); setCategoryFilter('all'); setFavOnly(false); }}
+          >
+            <Pencil size={14} /> 我的创作
           </Button>
         </div>
+        {notice && <p role="status">{notice}</p>}
 
         {(categories.length > 1 || mineOnly) && (
           <div className="ms-chip-rail" role="group" aria-label="按分类筛选">
@@ -313,14 +285,6 @@ export function MarketplacePage() {
                 <span>{cat === 'all' ? '全部分类' : cat}</span>
               </button>
             ))}
-            <button
-              type="button"
-              className={`ms-chip ${mineOnly ? 'is-active' : ''}`}
-              aria-pressed={mineOnly}
-              onClick={() => setMineOnly((v) => !v)}
-            >
-              <span>我的发布</span>
-            </button>
           </div>
         )}
       </div>
@@ -331,31 +295,37 @@ export function MarketplacePage() {
         <EmptyState
           icon={<Sparkles size={32} />}
           title="暂无匹配模板"
-          description="尝试切换筛选类型，或点击右上角把你常用的提示词与配方沉淀为个人模板。"
+          description={mineOnly ? '新建个人模板或从项目交付清单投稿。' : '可调整分类或搜索词。'}
         />
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
           {visibleItems.map((item) => {
             const isFav = favorites.includes(item.id);
+            const own = 'reviewState' in item ? item : null;
+            const active = own?.reviewState === 'approve' || own?.reviewState === 'pending';
             return (
-            <article key={item.id} className="ms-card ms-card-interactive ms-content-auto" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <TemplateCover item={item} />
+            <article key={item.id} className="ms-card ms-card-interactive ms-content-auto" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, overflowWrap: 'anywhere', minWidth: 0 }}>
+              {item.coverUrl.startsWith('/api/') ? (
+                <img loading="lazy" src={item.coverUrl} alt={item.title} style={{ width: '100%', height: 150, objectFit: 'contain' }} />
+              ) : <TemplateCover item={item} />}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
                   <Badge tone="brand">{item.category}</Badge>
                   {item.featured && <Badge tone="bronze">精选</Badge>}
+                  {own && <Badge tone={item.visibility === 'public' ? 'success' : 'neutral'}>{item.visibility === 'hidden' ? '已下架' : statusNames[own.reviewState]}</Badge>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="ms-hint">{item.remixCount} 次复刻</span>
-                  <Button
+                  {!own && item.canRemix && <span className="ms-hint">{item.remixCount} 次复刻</span>}
+                  {!own && <Button
                     size="icon"
                     variant="ghost"
                     aria-label={isFav ? `取消收藏 ${item.title}` : `收藏 ${item.title}`}
                     aria-pressed={isFav}
-                    onClick={() => toggleFav(item.id)}
+                    disabled={busy}
+                    onClick={() => toggleFavorite(item.id)}
                   >
                     <Heart size={14} style={{ color: isFav ? 'var(--danger)' : undefined, fill: isFav ? 'var(--danger)' : 'none' }} />
-                  </Button>
+                  </Button>}
                 </div>
               </div>
               <h2 style={{ margin: 0, fontSize: '1.02rem' }}>{item.title}</h2>
@@ -376,34 +346,22 @@ export function MarketplacePage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10, borderTop: '1px solid var(--border-hairline)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <span className="ms-hint" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.authorName}{item.payload?.license==='remix'?' · 允许站内复刻修改':''}
+                    {item.authorName}{!item.official && (!own || active) && ` · ${licenseNames[item.license]}`}
                   </span>
-                  {(item.authorId === user?.id || user?.role === 'admin') && item.authorId && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="删除此模板"
-                      onClick={async () => {
-                        try {
-                          await api.deleteMarketplaceItem(item.id);
-                          notify({ tone: 'success', title: '模板已删除' });
-                          load();
-                        } catch (err) {
-                          notify({ tone: 'error', title: '删除模板失败', description: (err as Error).message });
-                        }
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </Button>
-                  )}
+                  {own && active && <Button size="sm" variant="ghost" onClick={() => withdraw(own)}><Undo2 size={14} /> 撤回投稿</Button>}
+                  {own && !active && <Button size="icon" variant="ghost" aria-label="删除原稿" title="删除原稿" onClick={() => setDeleting(own)}><Trash2 size={14} /></Button>}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {own && <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <Button size="sm" onClick={() => setEditing(own)}><Pencil size={14} /> {active ? '编辑并重审' : '编辑或投稿'}</Button>
+                  {own.visibility === 'public' && <a href={`/discover/${own.id}`}>查看公开页</a>}
+                </div>}
+                <div style={{ display: 'grid', gridTemplateColumns: item.canRemix ? '1fr 1fr' : '1fr', gap: 8 }}>
                   <Button size="sm" variant="secondary" onClick={() => setPreviewItem(item)} style={{ width: '100%' }}>
-                    <Eye size={14} /> 试玩预览
+                    <Eye size={14} /> {own ? '查看原稿' : '预览作品'}
                   </Button>
-                  <Button size="sm" variant="primary" onClick={(e) => handleRemix(item, e)} style={{ width: '100%' }}>
+                  {item.canRemix && <Button size="sm" variant="primary" onClick={(e) => handleRemix(item, e)} style={{ width: '100%' }}>
                     <Sparkles size={14} /> 一键复刻
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             </article>
@@ -424,7 +382,7 @@ export function MarketplacePage() {
         description={previewItem ? `${previewItem.category} · 作者 ${sanitizeBrandText(previewItem.authorName)} · ${previewItem.remixCount} 次复刻` : ''}
         wide
         footer={
-          previewItem && (
+          previewItem?.canRemix && (
             <>
               {typeof previewItem.payload?.prompt === 'string' && (
                 <Button
@@ -467,6 +425,7 @@ export function MarketplacePage() {
               <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--ink-secondary)' }}>
                 {sanitizeBrandText(previewItem.summary)}
               </p>
+              <SubmissionFiles files={previewItem.files} />
               {liveHtml ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -512,7 +471,7 @@ export function MarketplacePage() {
                     />
                   </div>
                 </div>
-              ) : previewItem.kind === 'speech' ? (
+              ) : previewItem.kind === 'speech' && speechLines.length > 0 ? (
                 <div className="ms-card" style={{ padding: 16, background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                     <Badge tone="brand">多角色配音台本 · 支持即时试听</Badge>
@@ -524,20 +483,14 @@ export function MarketplacePage() {
                           stopAudition();
                           return;
                         }
-                        if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-                          notify({ tone: 'warning', title: '当前浏览器暂不支持语音朗读试听' });
-                          return;
-                        }
                         const fullText = speechLines.map((l) => l.text).join('。');
                         if (!fullText) return;
-                        window.speechSynthesis.cancel();
-                        const utter = new SpeechSynthesisUtterance(fullText);
-                        utter.lang = 'zh-CN';
-                        utter.rate = 1;
-                        utter.onend = () => setAuditionPlaying(false);
-                        utter.onerror = () => setAuditionPlaying(false);
-                        setAuditionPlaying(true);
-                        window.speechSynthesis.speak(utter);
+                        const reset = () => setAuditionPlaying(false);
+                        const playing = speakText(fullText, {
+                          id: 'marketplace', title: previewItem.title, onEnd: reset, onStop: reset,
+                          onError: () => { reset(); notify({ tone: 'warning', title: '暂时无法朗读，请稍后重试' }); },
+                        });
+                        setAuditionPlaying(playing);
                       }}
                     >
                       {auditionPlaying ? <><Square size={13} /> 停止试听</> : <><Volume2 size={14} /> 免费试听本模板旁白</>}
@@ -552,7 +505,7 @@ export function MarketplacePage() {
                     ))}
                   </div>
                 </div>
-              ) : (
+              ) : previewItem.official || 'reviewState' in previewItem ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden', border: '1px solid var(--border-hairline)', maxHeight: 200 }}>
                     <TemplateCover item={previewItem} />
@@ -592,56 +545,46 @@ export function MarketplacePage() {
                     </pre>
                   </details>
                 </div>
-              )}
+              ) : cleanPrompt ? <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{cleanPrompt}</p> : null}
             </div>
           );
         })()}
       </Modal>
 
-      <Modal open={publishOpen} onOpenChange={setPublishOpen} title="发布创作模板" description="保存常用提示词与工坊配置，支持随时一键复用">
-        <form onSubmit={handlePublish} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="mp-title">模板名称</label>
-            <input id="mp-title" className="ms-input" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：国风茶饮包装海报配方" />
-          </div>
-          <div className="ms-form-grid-2">
-            <div className="ms-field">
-              <label className="ms-label" htmlFor="mp-kind">适用工坊</label>
-              <select id="mp-kind" className="ms-select" value={pubKind} onChange={(e) => setPubKind(e.target.value as typeof pubKind)}>
-                <option value="chat">对话策划</option>
-                <option value="image">图像暗房</option>
-                <option value="code">网页编程</option>
-                <option value="speech">多轨配音</option>
-                <option value="workflow">工作流</option>
-              </select>
-            </div>
-            <div className="ms-field">
-              <label className="ms-label" htmlFor="mp-vis">可见范围</label>
-              <select id="mp-vis" className="ms-select" value={visibility} onChange={(e) => setVisibility(e.target.value as 'private' | 'public')}>
-                <option value="private">仅自己可见</option>
-                <option value="public">提交公开审核</option>
-              </select>
-            </div>
-          </div>
-          {visibility==='public'&&<label><input type="checkbox" required checked={rights} onChange={e=>setRights(e.target.checked)}/> 我有权公开此模板，并允许其他用户在站内复刻和修改提示词。请先移除私人信息。</label>}
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="mp-cat">分类</label>
-            <input id="mp-cat" className="ms-input" value={category} onChange={(e) => setCategory(e.target.value)} />
-          </div>
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="mp-sum">一句话简介</label>
-            <input id="mp-sum" className="ms-input" value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="说明适用场景与输出效果" />
-          </div>
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="mp-prompt">预设提示词 / 脚本内容</label>
-            <textarea id="mp-prompt" className="ms-textarea" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="填入可直接复用的结构化提示词…" />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button variant="secondary" onClick={() => setPublishOpen(false)}>取消</Button>
-            <Button type="submit" variant="primary">发布模板</Button>
-          </div>
-        </form>
-      </Modal>
+      {editing && (
+        <SubmissionDialog
+          item={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setMineOnly(true);
+            setKind('all');
+            setCategoryFilter('all');
+            setFavOnly(false);
+            setSearch('');
+            setDebouncedSearch('');
+            setSortBy('newest');
+            reload();
+          }}
+        />
+      )}
+      <ConfirmModal
+        open={Boolean(deleting)}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title={`删除原稿「${deleting?.title || ''}」？`}
+        description="将永久删除这份模板及其投稿副本。"
+        confirmLabel="删除原稿"
+        danger
+        onConfirm={async () => {
+          if (!deleting) return;
+          try {
+            await api.deleteMarketplaceItem(deleting.id);
+            notify({ tone: 'success', title: '原稿已删除' });
+            reload();
+          } catch (err) {
+            notify({ tone: 'error', title: (err as Error).message });
+          }
+        }}
+      />
     </div>
   );
 }

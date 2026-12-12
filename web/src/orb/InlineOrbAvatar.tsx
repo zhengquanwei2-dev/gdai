@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  loadOrbAvatarSdk,
   orbOpenQuickChat,
   orbPoke,
-  registerInlineOrb,
   registerInlineOrbTarget,
   subscribeOrbWhisper,
   type InlineOrbElement,
 } from './orbBridge';
-import { attachOrbDirector, setOrbScene, type OrbSceneKind } from './orbDirector';
+import { attachOrbDirector, type OrbSceneKind } from './orbDirector';
+import { OrbFigure, useOrbSdk } from './OrbFigure';
+import { useRouter } from '../core/router';
+import { isOrbPaused } from './orbMotion';
 import { useOrbPrefs } from './orbPrefs';
 import type { OrbActionId, OrbWaitingStyle } from './orbTypes';
 
@@ -134,7 +135,7 @@ export interface InlineOrbAvatarProps {
   initialAction?: OrbActionId;
   /** Expression played on user click (if pokeCombo is disabled) */
   clickAction?: OrbActionId;
-  /** Enable 5-step rapid-click combo: wink -> bounce -> love -> smug-bounce -> dizzy */
+  /** Enable the multi-click sequence. */
   pokeCombo?: boolean;
   /** Live thinking/waiting state synced to real tasks */
   waiting?: boolean;
@@ -149,15 +150,18 @@ export interface InlineOrbAvatarProps {
   onClick?: () => void;
 }
 
-/**
- * Reusable inline embedded <orb-avatar> Web Component (Shadow DOM isolated).
- * - Subscribes to orbBridge broadcast so all AI streaming & site events drive the visible focal orb live
- * - Connects to orbDirector so the sphere autonomously plays contextual expressions, bored glances & sleep
- * - Single click plays 5-stage poke combo; double click opens frosted-glass quick chat (when enabled)
- */
-export function InlineOrbAvatar({
+export function InlineOrbAvatar(props: InlineOrbAvatarProps) {
+  const { route } = useRouter();
+  const [prefs] = useOrbPrefs();
+  const home = props.scene === 'home' || (!props.scene && route.page === 'home');
+  const active = props.waiting || props.initialAction === 'speaking';
+  if (route.page === 'studio' && props.scene && props.scene !== route.studio) return null;
+  if (!home && !(active && prefs.appearanceFrequency === 'high')) return null;
+  return <ActiveOrbAvatar {...props} />;
+}
+
+function ActiveOrbAvatar({
   size = 52,
-  scene,
   initialAction,
   clickAction = 'wink',
   pokeCombo = true,
@@ -182,9 +186,7 @@ export function InlineOrbAvatar({
   const whisperRef = useRef<HTMLSpanElement | null>(null);
   const entryIdRef = useRef<number>(0);
   if (!entryIdRef.current) entryIdRef.current = nextOrbEntryId++;
-  const [ready, setReady] = useState<boolean>(
-    () => typeof window !== 'undefined' && Boolean(customElements.get('orb-avatar')),
-  );
+  const ready = useOrbSdk();
   const orbRef = useRef<InlineOrbElement | null>(null);
   const wasWaitingRef = useRef(false);
 
@@ -290,34 +292,7 @@ export function InlineOrbAvatar({
     if (whisperTimerRef.current !== null) window.clearTimeout(whisperTimerRef.current);
   }, []);
 
-  // Notify floating corner widget & attach autonomous life director
-  useEffect(() => {
-    const unregisterCount = registerInlineOrb();
-    const detachDirector = attachOrbDirector();
-    return () => {
-      detachDirector();
-      unregisterCount();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (scene) setOrbScene(scene);
-  }, [scene]);
-
-  useEffect(() => {
-    if (ready) return;
-    let alive = true;
-    loadOrbAvatarSdk()
-      .then(() => {
-        if (alive && customElements.get('orb-avatar')) {
-          setReady(true);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [ready]);
+  useEffect(() => attachOrbDirector(), []);
 
   // Register live DOM element + connectAgent() into global orbBridge broadcast
   useEffect(() => {
@@ -326,14 +301,15 @@ export function InlineOrbAvatar({
   }, [ready]);
 
   useEffect(() => {
-    if (!ready || !initialAction || waiting) return;
+    if (!ready || !initialAction || waiting || (initialAction !== 'speaking' && prefs.expressionFrequency === 'off')) return;
     const t = window.setTimeout(() => {
+      if (initialAction !== 'speaking' && isOrbPaused()) return;
       try {
         orbRef.current?.play?.(initialAction);
       } catch {}
     }, 260);
     return () => window.clearTimeout(t);
-  }, [ready, initialAction, waiting]);
+  }, [ready, initialAction, waiting, prefs.expressionFrequency]);
 
   useEffect(() => {
     if (!ready) return;
@@ -368,15 +344,16 @@ export function InlineOrbAvatar({
     orbOpenQuickChat();
   };
 
-  const tooltip = openQuickChat
+  const tooltip = onClick ? label : openQuickChat
     ? `${label} · 单击逗它互动，双击打开快捷对话`
     : `${label} · 点击互动`;
 
   return (
     <div
       ref={stageRef}
+      data-orb-inline="true"
       className={`ms-orb-stage ${elevated ? 'is-elevated' : ''} is-clickable ${className}`.trim()}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, transform: ready ? undefined : 'none' }}
       role="button"
       tabIndex={0}
       aria-label={tooltip}
@@ -421,21 +398,7 @@ export function InlineOrbAvatar({
           </span>,
           document.body,
         )}
-      {ready ? (
-        React.createElement('orb-avatar', {
-          ref: orbRef,
-          avatar: 'clover',
-          preset: 'clover-ink',
-          view: '3d',
-          roundness: '100',
-          antenna: 'false',
-          'rim-edge': 'true',
-          sound: 'false',
-          size: String(size),
-        })
-      ) : (
-        <span className="ms-orb-placeholder" aria-hidden="true" />
-      )}
+      <OrbFigure size={size} ready={ready} elementRef={orbRef} />
     </div>
   );
 }

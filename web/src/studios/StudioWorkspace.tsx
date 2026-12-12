@@ -10,18 +10,18 @@ import {
   MessageSquare,
   Mic,
   MoreHorizontal,
+  RefreshCw,
   Share2,
   Workflow,
 } from 'lucide-react';
 import { clearDraftText, readDraftText, writeDraftText } from '../core/draftStore';
-import { api } from '../core/api';
+import { api, invalidateApiCache } from '../core/api';
 import { lazyWithRetry } from '../core/lazyWithRetry';
-import { playChime } from '../core/sound';
-import { useSseStream } from '../core/sse';
+import { useSseStatus, useSseStream } from '../core/sse';
 import { useRouter } from '../core/router';
 import { useActiveTasks, useBilling, useProjects, useToast } from '../core/store';
 import type { ProjectDetail, StudioKind, TaskItem } from '../core/types';
-import { Button, EmptyState, SegmentedTabs } from '../ui/Primitives';
+import { Button, EmptyState } from '../ui/Primitives';
 import { CloverStarLoader } from '../ui/CloverStarLoader';
 import { Modal } from '../ui/Modal';
 import { orbAgentDone, orbAgentError, orbPlay, orbSay } from '../orb/orbBridge';
@@ -30,8 +30,14 @@ import {
   StudioBackgroundRail,
   classifyTaskStudio,
   isTaskActive,
+  isTaskFailedState,
+  taskProgressPercent,
+  taskStatusLabel,
 } from './StudioTaskMonitor';
 import { ProjectAssetsStudio } from './files/ProjectAssetsStudio';
+import { studioPath } from './studioHandoff';
+import { StudioRefinementBar } from './StudioRefinementBar';
+import './studioWorkspace.css';
 
 const loadChatStudio = () => import('./chat/ChatStudio').then((m) => ({ default: m.ChatStudio }));
 const loadCodeStudio = () => import('./code/CodeStudio').then((m) => ({ default: m.CodeStudio }));
@@ -50,6 +56,8 @@ const STUDIO_PRELOADERS: Partial<Record<StudioKind, () => Promise<unknown>>> = {
 };
 
 const STUDIO_ORDER: StudioKind[] = ['chat', 'image', 'code', 'speech', 'workflow', 'canvas', 'files'];
+const STUDIO_ICONS = { chat: MessageSquare, image: ImageIcon, code: Code2, speech: Mic, workflow: Workflow, canvas: LayoutDashboard, files: FolderOpen };
+const SHORT_LABELS = { chat: '对话', image: '图像', code: '编程', speech: '配音', workflow: '工作流', canvas: '白板', files: '资产' };
 
 const ChatStudio = lazyWithRetry(loadChatStudio, 'studio-chat');
 const CodeStudio = lazyWithRetry(loadCodeStudio, 'studio-code');
@@ -57,19 +65,32 @@ const ImageStudio = lazyWithRetry(loadImageStudio, 'studio-image');
 const SpeechStudio = lazyWithRetry(loadSpeechStudio, 'studio-speech');
 const WorkflowStudio = lazyWithRetry(loadWorkflowStudio, 'studio-workflow');
 const CanvasStudio = lazyWithRetry(loadCanvasStudio, 'studio-canvas');
+const STUDIO_PANELS = {
+  chat: ChatStudio,
+  image: ImageStudio,
+  code: CodeStudio,
+  speech: SpeechStudio,
+  workflow: WorkflowStudio,
+  canvas: CanvasStudio,
+  files: ProjectAssetsStudio,
+};
 
-export function StudioWorkspace({
-  projectId,
-  studio,
-}: {
+interface StudioWorkspaceProps {
   projectId: string;
   studio: StudioKind;
-}) {
+}
+
+export function StudioWorkspace(props: StudioWorkspaceProps) {
+  return <ProjectStudios key={props.projectId} {...props} />;
+}
+
+function ProjectStudios({ projectId, studio }: StudioWorkspaceProps) {
   const { navigate } = useRouter();
   const { notify } = useToast();
   const { projects } = useProjects();
   const { refreshTasks } = useActiveTasks();
   const { refreshBilling } = useBilling();
+  const connection = useSseStatus();
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -85,8 +106,10 @@ export function StudioWorkspace({
 
   const prevTaskStatesRef = useRef<Map<string, string>>(new Map());
   const prevSpeechStatesRef = useRef<Map<string, string>>(new Map());
-  const notifiedTerminalRef = useRef<Set<string>>(new Set());
+  const eventsDuringLoad = useRef(new Map<string, TaskItem>());
+  const latestSequences = useRef(new Map<string, number>());
   const reloadTimerRef = useRef<number | null>(null);
+  const refreshGlobalRef = useRef(false);
   const studioRef = useRef<StudioKind>(studio);
   studioRef.current = studio;
 
@@ -124,7 +147,7 @@ export function StudioWorkspace({
                 ? 'upload'
                 : 'magic',
       );
-      navigate({ page: 'studio', projectId, studio: next });
+      navigate(studioPath(projectId, next));
     },
     [navigate, projectId],
   );
@@ -132,7 +155,7 @@ export function StudioWorkspace({
   // Alt+1 through Alt+7 direct studio tab switcher
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.isComposing || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector('[role="dialog"]')) return;
       let idx = -1;
       if (e.key >= '1' && e.key <= '7') {
         idx = Number(e.key) - 1;
@@ -160,28 +183,27 @@ export function StudioWorkspace({
   const handleTransitionFeedback = useCallback(
     (kind: StudioKind, state: string, message: string) => {
       if (state === 'done') {
-        playChime('success');
         orbAgentDone();
         orbSay(`${STUDIO_LABELS[kind]}已完成`, { durationMs: 3000, action: 'success', speak: false });
         if (studioRef.current !== kind) {
           setReadyTabs((prev) => new Set(prev).add(kind));
           notify({
             tone: 'success',
-            title: `${STUDIO_LABELS[kind]}任务已完成并同步`,
+            title: `${STUDIO_LABELS[kind]}任务已完成`,
             description: message || '新产物已自动归档至项目工作区。',
             actionLabel: `前往${STUDIO_LABELS[kind]}`,
-            onAction: () => navigate({ page: 'studio', projectId, studio: kind }),
+            onAction: () => navigate(studioPath(projectId, kind)),
           });
         }
-      } else if (state === 'failed') {
+      } else if (isTaskFailedState(state) && state !== 'stopped') {
         orbAgentError();
         if (studioRef.current !== kind) {
           notify({
             tone: 'error',
-            title: `${STUDIO_LABELS[kind]}任务执行失败（预占积分已退回）`,
-            description: message || '点击查看详细原因与重试。',
+            title: `${STUDIO_LABELS[kind]}任务${taskStatusLabel({ state })}`,
+            description: message || '请核对任务记录与积分明细。',
             actionLabel: '查看详情',
-            onAction: () => navigate({ page: 'studio', projectId, studio: kind }),
+            onAction: () => navigate(studioPath(projectId, kind)),
           });
         }
       }
@@ -190,60 +212,73 @@ export function StudioWorkspace({
   );
 
   const loadAbortRef = useRef<AbortController | null>(null);
-  const loadSeqRef = useRef(0);
 
   const loadProject = useCallback(async () => {
     loadAbortRef.current?.abort();
     const ctrl = new AbortController();
     loadAbortRef.current = ctrl;
-    const seq = ++loadSeqRef.current;
+    eventsDuringLoad.current.clear();
     try {
       const data = await api.getProject(projectId, undefined, ctrl.signal);
-      if (seq !== loadSeqRef.current || ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted) return;
+      // The snapshot can be older than events received while its request was in flight.
+      const patches = eventsDuringLoad.current;
+      if (patches.size) {
+        const tasks = new Map(data.tasks.map((task) => [task.id, task]));
+        for (const task of patches.values()) {
+          const snapshot = tasks.get(task.id);
+          if (!snapshot || snapshot.updatedAt <= task.updatedAt) tasks.set(task.id, task);
+        }
+        data.tasks = [...tasks.values()];
+      }
       setProject(data);
-      const localReqDraft = readDraftText(`req:${projectId}`);
-      setReqText(localReqDraft || data.requirements || '');
       setError('');
       setSyncSeq((s) => s + 1);
 
       // Track task & speech completion transitions reliably (deduplicated against live SSE transitions)
       const prevMap = prevTaskStatesRef.current;
-      const initialized = prevMap.size > 0;
       for (const t of data.tasks || []) {
-        const oldState = prevMap.get(t.id);
-        const termKey = `task:${t.id}:${t.state}`;
-        if (initialized && oldState && isTaskActive(oldState) && !isTaskActive(t.state) && !notifiedTerminalRef.current.has(termKey)) {
-          notifiedTerminalRef.current.add(termKey);
+        if (isTaskActive(prevMap.get(t.id)) && !isTaskActive(t.state)) {
           handleTransitionFeedback(classifyTaskStudio(t), t.state, t.message);
         }
         prevMap.set(t.id, t.state);
       }
 
       const prevSp = prevSpeechStatesRef.current;
-      const spInit = prevSp.size > 0;
+      let speechFinished = false;
       for (const st of data.speechTasks || []) {
-        const oldState = prevSp.get(st.id);
-        const termKey = `speech:${st.id}:${st.state}`;
-        if (spInit && oldState && isTaskActive(oldState) && !isTaskActive(st.state) && !notifiedTerminalRef.current.has(termKey)) {
-          notifiedTerminalRef.current.add(termKey);
+        if (isTaskActive(prevSp.get(st.id)) && !isTaskActive(st.state)) {
+          speechFinished = true;
           handleTransitionFeedback('speech', st.state, st.message);
         }
         prevSp.set(st.id, st.state);
       }
+      if (speechFinished) {
+        invalidateApiCache('/api/billing');
+        void refreshBilling();
+      }
     } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError' || seq !== loadSeqRef.current) return;
+      if (ctrl.signal.aborted) return;
       setError((err as Error).message || '无法加载项目');
     } finally {
-      if (seq === loadSeqRef.current) setLoading(false);
+      if (!ctrl.signal.aborted) {
+        loadAbortRef.current = null;
+        eventsDuringLoad.current.clear();
+        setLoading(false);
+      }
     }
-  }, [projectId, handleTransitionFeedback]);
+  }, [projectId, handleTransitionFeedback, refreshBilling]);
 
   const scheduleProjectReload = useCallback(
     (delayMs = 180, refreshGlobal = false) => {
-      if (reloadTimerRef.current) window.clearTimeout(reloadTimerRef.current);
+      refreshGlobalRef.current ||= refreshGlobal;
+      if (reloadTimerRef.current !== null) return;
       reloadTimerRef.current = window.setTimeout(() => {
+        reloadTimerRef.current = null;
         loadProject();
-        if (refreshGlobal) {
+        if (refreshGlobalRef.current) {
+          refreshGlobalRef.current = false;
+          invalidateApiCache('/api/billing');
           refreshTasks();
           refreshBilling();
         }
@@ -253,12 +288,6 @@ export function StudioWorkspace({
   );
 
   useEffect(() => {
-    prevTaskStatesRef.current = new Map();
-    prevSpeechStatesRef.current = new Map();
-    notifiedTerminalRef.current = new Set();
-    setVisitedStudios(new Set([studioRef.current]));
-    setReadyTabs(new Set());
-    setLoading(true);
     loadProject();
     const cancelScheduledReload = () => {
       if (reloadTimerRef.current) window.clearTimeout(reloadTimerRef.current);
@@ -274,25 +303,44 @@ export function StudioWorkspace({
     };
   }, [loadProject]);
 
-  // Live project SSE subscription:
-  // 1) Patch `project.tasks` immediately in 0ms for instant streaming tokens, step timelines & ComfyUI node progress!
-  // 2) Update `prevTaskStatesRef` immediately so fast 2-6s tasks always fire completion feedback!
-  // 3) Coalesce `loadProject()` cleanly (store.tsx already handles global `/api/events/user` task/billing refreshes — zero refetch storm!)
+  useEffect(() => {
+    if (!error && connection === 'connected') return;
+    const recover = () => {
+      if (document.hidden || !navigator.onLine || loadAbortRef.current) return;
+      scheduleProjectReload(120, true);
+    };
+    window.addEventListener('online', recover);
+    document.addEventListener('visibilitychange', recover);
+    const timer = window.setInterval(recover, 12_000);
+    return () => {
+      window.removeEventListener('online', recover);
+      document.removeEventListener('visibilitychange', recover);
+      window.clearInterval(timer);
+    };
+  }, [connection, error, scheduleProjectReload]);
+
   useSseStream(
     projectId ? `/api/projects/${encodeURIComponent(projectId)}/events` : null,
     (ev) => {
-    if (ev.kind === 'task' && ev.task && typeof ev.task === 'object') {
+      if (ev.projectId && ev.projectId !== projectId) return;
+      if (ev.kind === 'snapshot' || (ev.kind === 'task' && !ev.task)) {
+        scheduleProjectReload(320);
+        return;
+      }
+      if (ev.kind !== 'task' || !ev.task || typeof ev.task !== 'object') return;
       const incoming = ev.task as TaskItem;
+      if (!incoming.id || !incoming.state || (incoming.projectId && incoming.projectId !== projectId)) return;
+      if (typeof ev.seq === 'number') {
+        if (ev.seq <= (latestSequences.current.get(incoming.id) ?? -1)) return;
+        latestSequences.current.set(incoming.id, ev.seq);
+      }
+      if (loadAbortRef.current) eventsDuringLoad.current.set(incoming.id, incoming);
       const prevState = prevTaskStatesRef.current.get(incoming.id);
       const transitioned = Boolean(prevState && prevState !== incoming.state);
       const finished = !isTaskActive(incoming.state);
 
-      if (prevState && isTaskActive(prevState) && finished) {
-        const termKey = `task:${incoming.id}:${incoming.state}`;
-        if (!notifiedTerminalRef.current.has(termKey)) {
-          notifiedTerminalRef.current.add(termKey);
-          handleTransitionFeedback(classifyTaskStudio(incoming), incoming.state, incoming.message);
-        }
+      if (isTaskActive(prevState) && finished) {
+        handleTransitionFeedback(classifyTaskStudio(incoming), incoming.state, incoming.message);
       }
       prevTaskStatesRef.current.set(incoming.id, incoming.state);
 
@@ -311,12 +359,7 @@ export function StudioWorkspace({
       } else if (transitioned) {
         scheduleProjectReload(420, false);
       }
-      return;
-    }
-    if (ev.kind === 'snapshot') {
-      scheduleProjectReload(320, false);
-    }
-  },
+    },
     () => scheduleProjectReload(120, true),
   );
 
@@ -347,18 +390,23 @@ export function StudioWorkspace({
 
   const backgroundTasks = useMemo(() => {
     if (!project) return [];
-    const list: Array<{ id: string; studio: StudioKind; message: string; createdAt?: string; isSpeech?: boolean }> = [];
+    const list: React.ComponentProps<typeof StudioBackgroundRail>['tasks'] = [];
     for (const t of project.tasks || []) {
       if (!isTaskActive(t.state)) continue;
       const target = classifyTaskStudio(t);
       if (target !== studio) {
-        list.push({ id: t.id, studio: target, message: t.message, createdAt: t.createdAt });
+        const pct = taskProgressPercent(t.progress);
+        const message = t.progress?.label || t.message || taskStatusLabel(t);
+        list.push({
+          id: t.id, studio: target, createdAt: t.createdAt, stopping: t.stopping,
+          message: pct === undefined ? message : `${pct}% · ${message}`,
+        });
       }
     }
     if (studio !== 'speech') {
       for (const st of project.speechTasks || []) {
         if (isTaskActive(st.state)) {
-          list.push({ id: st.id, studio: 'speech', message: st.message, createdAt: st.createdAt, isSpeech: true });
+          list.push({ id: st.id, studio: 'speech', message: st.message || taskStatusLabel(st), createdAt: st.createdAt, isSpeech: true, stopping: st.phase === 'stopping' });
         }
       }
     }
@@ -373,53 +421,47 @@ export function StudioWorkspace({
     );
   }
 
-  if (error || !project) {
+  if (!project) {
     return (
       <div className="ms-page">
         <EmptyState
           title="暂时无法打开此项目"
           description={error || '项目可能已被移动或你没有访问权限。'}
           action={
-            <Button variant="primary" onClick={() => navigate({ page: 'projects' })}>
-              返回项目库
-            </Button>
+            <div className="ms-studio-task-actions">
+              <Button onClick={() => navigate({ page: 'projects' })}>返回项目库</Button>
+              <Button variant="primary" onClick={loadProject}><RefreshCw size={14} /> 重新加载</Button>
+            </div>
           }
         />
       </div>
     );
   }
 
+  function openRequirements() {
+    setMoreOpen(false);
+    setReqText(readDraftText(`req:${projectId}`) || project?.requirements || '');
+    setReqOpen(true);
+  }
+
   return (
-    <div className="ms-studio-root">
+    <div className="ms-studio-root" data-studio={studio}>
       <h1 className="visually-hidden">
         {project.title} · {STUDIO_LABELS[studio]}
       </h1>
-      {/* Unified Studio Switcher with Stable Anchor (never shifts horizontally across tabs) */}
       <div className="ms-studio-bar">
-        <div className="ms-studio-bar-lead" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <div className="ms-studio-bar-lead">
           {switcherProjects.length > 0 && (
             <select
-              className="ms-select ms-studio-hide-xs"
+              className="ms-select ms-studio-project-select"
               aria-label="快速切换项目"
               title="快速切换到其他项目（保持当前工坊）"
               value={project.id}
               onChange={(e) => {
                 const nextId = e.target.value;
                 if (nextId && nextId !== project.id) {
-                  navigate({ page: 'studio', projectId: nextId, studio });
+                  navigate(studioPath(nextId, studio));
                 }
-              }}
-              style={{
-                width: 'auto',
-                maxWidth: 168,
-                minBlockSize: 32,
-                padding: '3px 26px 3px 10px',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-                background: 'var(--bg-subtle)',
-                borderColor: 'var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                flexShrink: 0,
               }}
             >
               {switcherProjects.map((p) => (
@@ -429,72 +471,50 @@ export function StudioWorkspace({
               ))}
             </select>
           )}
-          <SegmentedTabs
-            ariaLabel="切换项目创作工坊（Alt+1 至 Alt+7）"
-            value={studio}
-            onChange={(next) => switchStudio(next)}
-          onPreload={(kind) => {
-            STUDIO_PRELOADERS[kind]?.().catch(() => {});
-          }}
-          options={[
-            {
-              value: 'chat',
-              label: '对话',
-              icon: <MessageSquare size={14} />,
-              live: studioActiveCounts.chat > 0,
-              count: studioActiveCounts.chat > 0 ? studioActiveCounts.chat : undefined,
-              dot: readyTabs.has('chat'),
-            },
-            {
-              value: 'image',
-              label: '图像暗房',
-              icon: <ImageIcon size={14} />,
-              live: studioActiveCounts.image > 0,
-              count: studioActiveCounts.image > 0 ? studioActiveCounts.image : undefined,
-              dot: readyTabs.has('image'),
-            },
-            {
-              value: 'code',
-              label: '编程 IDE',
-              icon: <Code2 size={14} />,
-              live: studioActiveCounts.code > 0,
-              count: studioActiveCounts.code > 0 ? studioActiveCounts.code : undefined,
-              dot: readyTabs.has('code'),
-            },
-            {
-              value: 'speech',
-              label: '配音台',
-              icon: <Mic size={14} />,
-              live: studioActiveCounts.speech > 0,
-              count: studioActiveCounts.speech > 0 ? studioActiveCounts.speech : undefined,
-              dot: readyTabs.has('speech'),
-            },
-            {
-              value: 'workflow',
-              label: '工作流',
-              icon: <Workflow size={14} />,
-              live: studioActiveCounts.workflow > 0,
-              count: studioActiveCounts.workflow > 0 ? studioActiveCounts.workflow : undefined,
-              dot: readyTabs.has('workflow'),
-            },
-            {
-              value: 'canvas',
-              label: '灵感白板',
-              icon: <LayoutDashboard size={14} />,
-              dot: readyTabs.has('canvas'),
-            },
-            {
-              value: 'files',
-              label: '项目资产',
-              count: project.assets.length,
-              icon: <FolderOpen size={14} />,
-            },
-          ]}
-        />
+          <div className="ms-studio-switcher" role="tablist" aria-label="切换项目创作工坊">
+            {STUDIO_ORDER.map((kind, index) => {
+              const Icon = STUDIO_ICONS[kind];
+              const count = studioActiveCounts[kind];
+              const preload = () => STUDIO_PRELOADERS[kind]?.().catch(() => {});
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  role="tab"
+                  id={`studio-tab-${kind}`}
+                  title={`${STUDIO_LABELS[kind]} · Alt+${index + 1}`}
+                  aria-keyshortcuts={`Alt+${index + 1}`}
+                  aria-label={STUDIO_LABELS[kind]}
+                  aria-selected={studio === kind}
+                  aria-controls={visitedStudios.has(kind) ? `studio-panel-${kind}` : undefined}
+                  tabIndex={studio === kind ? 0 : -1}
+                  onMouseEnter={preload}
+                  onFocus={preload}
+                  onClick={() => switchStudio(kind)}
+                  onKeyDown={(e) => {
+                    const length = STUDIO_ORDER.length;
+                    const keys: Record<string, number> = { Home: 0, End: length - 1, ArrowLeft: (index + length - 1) % length, ArrowRight: (index + 1) % length };
+                    const next = STUDIO_ORDER[keys[e.key]];
+                    if (!next) return;
+                    e.preventDefault();
+                    document.getElementById(`studio-tab-${next}`)?.focus();
+                    switchStudio(next);
+                  }}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span className="ms-studio-label">{STUDIO_LABELS[kind]}</span>
+                  <span className="ms-studio-short">{SHORT_LABELS[kind]}</span>
+                  {count > 0 ? <span className="ms-studio-count" title={`${count} 项运行中`}>{count}</span>
+                    : readyTabs.has(kind) && <span className="ms-tab-ready-dot" title="有新结果" />}
+                  {kind === 'files' && <span className="ms-studio-asset-count">{project.assets.length}</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="ms-studio-actions-desktop">
-          <Button size="sm" variant="secondary" onClick={() => setReqOpen(true)}>
+          <Button size="sm" variant="secondary" onClick={openRequirements}>
             <FileText size={14} /> 项目固定要求
           </Button>
           <a
@@ -516,17 +536,25 @@ export function StudioWorkspace({
           variant="secondary"
           className="ms-studio-actions-mobile"
           aria-label="项目操作与导出"
+          title="项目操作与导出"
           onClick={() => setMoreOpen(true)}
         >
           <MoreHorizontal size={16} />
+          <span className="ms-studio-short">更多</span>
         </Button>
       </div>
 
-      {/* Slim Cross-Tab Background Task Visibility Rail */}
+      <StudioRefinementBar project={project} />
+      {error && (
+        <div className="ms-studio-reconnect" role="status">
+          <span>{connection === 'offline' ? '已离线，联网后同步任务。' : `项目同步失败，正在重试。${error}`}</span>
+          <Button size="sm" onClick={loadProject}><RefreshCw size={14} /> 刷新</Button>
+        </div>
+      )}
       {backgroundTasks.length > 0 && (
         <StudioBackgroundRail
           tasks={backgroundTasks}
-          onJump={(target) => navigate({ page: 'studio', projectId: project.id, studio: target })}
+          onJump={switchStudio}
           onStop={async (taskId, isSpeech) => {
             try {
               if (isSpeech) await api.stopSpeech(project.id, taskId);
@@ -540,51 +568,19 @@ export function StudioWorkspace({
         />
       )}
 
-      {/* Keep-Alive Studio Panes (visited studios stay mounted so tab switches never wipe drafts, masks, scripts or node graphs) */}
       <div className="ms-studio-body">
-        <Suspense
-          fallback={
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink-muted)' }}>
-              正在启动专业工坊引擎…
+        {STUDIO_ORDER.map((kind) => {
+          const active = studio === kind;
+          if (!active && !visitedStudios.has(kind)) return null;
+          const Panel = STUDIO_PANELS[kind];
+          return (
+            <div key={kind} id={`studio-panel-${kind}`} role="tabpanel" aria-labelledby={`studio-tab-${kind}`} className="ms-studio-pane" hidden={!active}>
+              <Suspense fallback={<div className="ms-studio-loading" role="status">正在打开{STUDIO_LABELS[kind]}…</div>}>
+                <Panel project={project} onRefresh={loadProject} syncSeq={syncSeq} active={active} />
+              </Suspense>
             </div>
-          }
-        >
-          {visitedStudios.has('chat') && (
-            <div className="ms-studio-pane" hidden={studio !== 'chat'}>
-              <ChatStudio key={project.id} project={project} onRefresh={loadProject} active={studio === 'chat'} />
-            </div>
-          )}
-          {visitedStudios.has('code') && (
-            <div className="ms-studio-pane" hidden={studio !== 'code'}>
-              <CodeStudio key={project.id} project={project} onRefresh={loadProject} syncSeq={syncSeq} active={studio === 'code'} />
-            </div>
-          )}
-          {visitedStudios.has('image') && (
-            <div className="ms-studio-pane" hidden={studio !== 'image'}>
-              <ImageStudio key={project.id} project={project} onRefresh={loadProject} syncSeq={syncSeq} active={studio === 'image'} />
-            </div>
-          )}
-          {visitedStudios.has('speech') && (
-            <div className="ms-studio-pane" hidden={studio !== 'speech'}>
-              <SpeechStudio key={project.id} project={project} onRefresh={loadProject} syncSeq={syncSeq} active={studio === 'speech'} />
-            </div>
-          )}
-          {visitedStudios.has('workflow') && (
-            <div className="ms-studio-pane" hidden={studio !== 'workflow'}>
-              <WorkflowStudio key={project.id} project={project} onRefresh={loadProject} syncSeq={syncSeq} active={studio === 'workflow'} />
-            </div>
-          )}
-          {visitedStudios.has('canvas') && (
-            <div className="ms-studio-pane" hidden={studio !== 'canvas'}>
-              <CanvasStudio key={project.id} project={project} onRefresh={loadProject} syncSeq={syncSeq} active={studio === 'canvas'} />
-            </div>
-          )}
-          {visitedStudios.has('files') && (
-            <div className="ms-studio-pane" hidden={studio !== 'files'}>
-              <ProjectAssetsStudio key={project.id} project={project} onRefresh={loadProject} />
-            </div>
-          )}
-        </Suspense>
+          );
+        })}
       </div>
 
       {/* Project Fixed Requirements Modal */}
@@ -655,7 +651,7 @@ export function StudioWorkspace({
                   const nextId = e.target.value;
                   if (nextId && nextId !== project.id) {
                     setMoreOpen(false);
-                    navigate({ page: 'studio', projectId: nextId, studio });
+                    navigate(studioPath(nextId, studio));
                   }
                 }}
               >
@@ -667,13 +663,7 @@ export function StudioWorkspace({
               </select>
             </div>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setMoreOpen(false);
-              setReqOpen(true);
-            }}
-          >
+          <Button variant="secondary" onClick={openRequirements}>
             <FileText size={15} /> 项目固定要求与创作规范
           </Button>
           <a

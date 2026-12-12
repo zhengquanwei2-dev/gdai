@@ -47,7 +47,7 @@ type MaintAction =
   | 'wal_checkpoint'
   | 'kick_other_sessions';
 
-export function AdminMaintenancePanel() {
+export function AdminMaintenancePanel({ refreshVersion }: { refreshVersion: number }) {
   const { notify } = useToast();
   const [data, setData] = useState<AdminOpsMaintenanceResponse | null>(null);
   const [busyAction, setBusyAction] = useState<MaintAction | null>(null);
@@ -64,7 +64,7 @@ export function AdminMaintenancePanel() {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const runAction = async (action: MaintAction) => {
     setBusyAction(action);

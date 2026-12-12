@@ -6,7 +6,8 @@ import { useRouter } from '../core/router';
 import { useSseStream } from '../core/sse';
 import { useToast } from '../core/store';
 import type { ProjectDetail } from '../core/types';
-import { consumeStudioHandoff } from '../studios/studioHandoff';
+import { consumeStudioHandoff, setStudioHandoff, studioPath } from '../studios/studioHandoff';
+import { useMobileGeneration } from './useMobileGeneration';
 import { Button } from '../ui/Primitives';
 
 const MOBILE_RATIOS = [
@@ -28,6 +29,7 @@ const MOBILE_STYLES = [
 export function MobileImageView({ projectId }: { projectId: string }) {
   const { navigate } = useRouter();
   const { notify } = useToast();
+  const generation = useMobileGeneration('image');
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [ratio, setRatio] = useState('3:4');
   const [styleId, setStyleId] = useState('natural');
@@ -80,12 +82,12 @@ export function MobileImageView({ projectId }: { projectId: string }) {
   const handleGenerate = async (ev: React.FormEvent) => {
     ev.preventDefault();
     const base = prompt.trim();
-    if (!base || submitting) return;
+    if (!base || submitting || generation.blocked || activeTask) return;
     setSubmitting(true);
     try {
       const r = MOBILE_RATIOS.find((x) => x.id === ratio) || MOBILE_RATIOS[1];
       const st = MOBILE_STYLES.find((x) => x.id === styleId);
-      await api.sendMessage(projectId, {
+      const payload = {
         content: `${base}${st?.suffix || ''}`,
         mode: 'image',
         options: {
@@ -96,7 +98,8 @@ export function MobileImageView({ projectId }: { projectId: string }) {
           height: r.h,
           quantity: 1,
         },
-      });
+      };
+      await generation.submit(payload, requestId => api.sendMessage(projectId, { ...payload, requestId }));
       notify({ tone: 'success', title: '已开始生图，成片会自动显示在上方' });
       await loadProject();
     } catch (err) {
@@ -123,6 +126,14 @@ export function MobileImageView({ projectId }: { projectId: string }) {
           </button>
           <span className="m-topbar-title">随手出图</span>
         </div>
+        <Button size="sm" variant="ghost" onClick={() => {
+          const style = MOBILE_STYLES.find(item => item.id === styleId);
+          setStudioHandoff({
+            projectId, target: 'image', source: 'image', assetId: selectedId || undefined,
+            prompt: prompt.trim() ? prompt.trim() + (style?.suffix || '') : undefined,
+          });
+          navigate(studioPath(projectId, 'image') + '&ratio=' + encodeURIComponent(ratio));
+        }}>高级编辑</Button>
         <Button size="sm" variant="secondary" onClick={() => navigate({ page: 'studio', projectId, studio: 'chat' })}>
           <MessageSquare size={14} /> 去对话
         </Button>
@@ -245,8 +256,9 @@ export function MobileImageView({ projectId }: { projectId: string }) {
             </div>
           </div>
 
-          <Button type="submit" variant="primary" size="lg" disabled={!prompt.trim() || submitting} style={{ width: '100%', borderRadius: 999 }}>
-            <Sparkles size={16} /> {submitting ? '正在提交生图…' : '立即生成图片（约 15 积分）'}
+          {generation.price}
+          <Button type="submit" variant="primary" size="lg" disabled={!prompt.trim() || submitting || generation.blocked || !!activeTask} style={{ width: '100%', borderRadius: 999 }}>
+            <Sparkles size={16} /> {submitting ? '正在提交生图…' : activeTask ? '正在生成图片…' : '生成图片'}
           </Button>
         </form>
       </div>

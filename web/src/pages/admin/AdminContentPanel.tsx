@@ -20,6 +20,7 @@ import type { AdminOpsContentResponse } from '../../core/types';
 import { Badge, Button, EmptyState, KpiCard, Switch, formatShortDateTime } from '../../ui/Primitives';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
 import { Modal } from '../../ui/Modal';
+import { TemplateReviews } from './TemplateReviews';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -37,7 +38,7 @@ const KIND_LABELS: Record<string, string> = {
   workflow: '工作流',
 };
 
-export function AdminContentPanel() {
+export function AdminContentPanel({ refreshVersion }: { refreshVersion: number }) {
   const { navigate } = useRouter();
   const { notify } = useToast();
   const [data, setData] = useState<AdminOpsContentResponse | null>(null);
@@ -66,7 +67,7 @@ export function AdminContentPanel() {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const activeShares = (data?.shares || []).filter(
     (s) => !s.revokedAt && (!s.expiresAt || s.expiresAt > new Date().toISOString()),
@@ -156,12 +157,12 @@ export function AdminContentPanel() {
                   .map((s) => {
                     const expired = Boolean(s.expiresAt && s.expiresAt <= new Date().toISOString());
                     const revoked = Boolean(s.revokedAt);
-                    const shareUrl = `${window.location.origin}/s/${s.slug}`;
+                    const shareUrl = `${window.location.origin}/share/${s.slug}`;
                     return (
                       <tr key={s.id} className="ms-content-auto">
                         <td data-label="分享标题 / 项目">
                           <strong>{s.title}</strong>
-                          <div className="ms-hint">/s/{s.slug} · {s.projectTitle}</div>
+                          <div className="ms-hint">/share/{s.slug} · {s.projectTitle}</div>
                         </td>
                         <td data-label="发布者">@{s.ownerUsername}</td>
                         <td data-label="安全与状态">
@@ -186,8 +187,8 @@ export function AdminContentPanel() {
                               size="sm"
                               variant="secondary"
                               onClick={async () => {
-                                await copyText(shareUrl);
-                                notify({ tone: 'success', title: '分享链接已复制' });
+                                const copied = await copyText(shareUrl);
+                                notify({ tone: copied ? 'success' : 'error', title: copied ? '分享链接已复制' : '请手动复制分享链接', description: copied ? undefined : shareUrl });
                               }}
                             >
                               <Copy size={12} /> 复制
@@ -209,6 +210,7 @@ export function AdminContentPanel() {
       )}
 
       {/* 2. Marketplace Governance */}
+      {section === 'marketplace' && <TemplateReviews refreshVersion={refreshVersion} onReviewed={load} />}
       {section === 'marketplace' && (
         !data || data.marketplace.length === 0 ? (
           <EmptyState icon={<Sparkles size={32} />} title="暂无市场模板条目" description="创作者或官方发布至创意市场的模板将显示在此。" />
@@ -278,7 +280,7 @@ export function AdminContentPanel() {
                             {m.visibility === 'public' ? <><EyeOff size={12} /> 下架</> : <><Eye size={12} /> 上架</>}
                           </Button>
                           <Button size="sm" variant="danger" onClick={() => setDeleteMarket(m)}>
-                            <Trash2 size={12} /> 删除
+                            <Trash2 size={12} /> 移除
                           </Button>
                         </div>
                       </td>
@@ -347,14 +349,14 @@ export function AdminContentPanel() {
       <ConfirmDialog
         open={Boolean(deleteMarket)}
         onOpenChange={(v) => { if (!v) setDeleteMarket(null); }}
-        title={`彻底删除市场模板「${deleteMarket?.title || ''}」？`}
-        description="删除后无法恢复，已克隆到用户项目的副本不受影响。"
-        confirmLabel="彻底删除"
+        title={`从市场移除「${deleteMarket?.title || ''}」？`}
+        description="创作者的投稿会退回私人原稿。官方模板将永久删除。"
+        confirmLabel="确认移除"
         danger
         onConfirm={async () => {
           if (!deleteMarket) return;
           await api.adminOpsDeleteMarketplace(deleteMarket.id);
-          notify({ tone: 'success', title: '市场模板已删除' });
+          notify({ tone: 'success', title: '已从市场移除' });
           setDeleteMarket(null);
           await load();
         }}

@@ -1,27 +1,80 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProjectShareDialog } from '../ui/ProjectShareDialog';
 import {
+  ArrowRight,
   Download,
-  Image as ImageIcon,
-  MessageSquare,
-  Mic,
+  FolderOpen,
   MoreHorizontal,
   Play,
   Plus,
   Search,
   Share2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { api } from '../core/api';
 import { useRouter } from '../core/router';
 import { useAudioControl, useProjects, useToast } from '../core/store';
-import type { ProjectSummary, ResourceItem } from '../core/types';
+import type { ProjectSummary, ResourceItem, StudioKind } from '../core/types';
+import { projectRoute, projectRouteLabel, studioLabels, useRecentProjects } from '../navigation/projectRoute';
+import { studioOptions } from '../navigation/studioOptions';
 import { Button, formatRelativeTime } from '../ui/Primitives';
 import { MobileBottomSheet } from './MobileBottomSheet';
 
+function StudioPicker({ project, close }: { project?: ProjectSummary; close: () => void }) {
+  const { navigate } = useRouter();
+  const { notify } = useToast();
+  const { refreshProjects } = useProjects();
+  const [creating, setCreating] = useState<StudioKind | null>(null);
+
+  const openStudio = async (studio: StudioKind) => {
+    if (creating) return;
+    if (project) {
+      close();
+      navigate({ page: 'studio', projectId: project.id, studio });
+      return;
+    }
+    const label = studioLabels[studio];
+    setCreating(studio);
+    try {
+      const created = await api.createProject({ title: `新${label}项目`, category: label });
+      await refreshProjects();
+      close();
+      navigate({ page: 'studio', projectId: created.id, studio });
+    } catch (err) {
+      notify({ tone: 'error', title: '创建项目失败', description: (err as Error).message });
+    } finally {
+      setCreating(null);
+    }
+  };
+
+  return (
+    <div className="m-work-studios" role="group" aria-label={project ? '切换工坊' : '新建项目'}>
+      <button
+        type="button"
+        disabled={!!creating}
+        onClick={() => {
+          close();
+          navigate(project ? projectRoute(project) : { page: 'produce' });
+        }}
+      >
+        {project ? <ArrowRight size={20} /> : <Sparkles size={20} />}
+        {project ? `继续${projectRouteLabel(project)}` : '全套出品'}
+      </button>
+      {studioOptions.map(({ studio, icon: Icon, label }) => (
+        <button key={studio} type="button" disabled={!!creating} onClick={() => openStudio(studio)}>
+          <Icon size={20} />
+          {creating === studio ? '正在创建…' : label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function MobileWorksView() {
-  const { projects, refreshProjects } = useProjects();
+  const { projects, refreshProjects, projectsError } = useProjects();
+  const recentProjects = useRecentProjects(projects);
   const { navigate } = useRouter();
   const { notify } = useToast();
   const { playTrack } = useAudioControl();
@@ -31,6 +84,8 @@ export function MobileWorksView() {
   const [media, setMedia] = useState<ResourceItem[]>([]);
   const [mediaCursor, setMediaCursor] = useState<string | null>(null);
   const [loadingMedia, setLoadingMedia] = useState(false);
+  const [mediaError, setMediaError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
   const [menuProject, setMenuProject] = useState<ProjectSummary | null>(null);
   const [renameMode, setRenameMode] = useState(false);
   const [renameText, setRenameText] = useState('');
@@ -38,13 +93,15 @@ export function MobileWorksView() {
 
   const loadMedia = useCallback(async (cursor?: string | null) => {
     setLoadingMedia(true);
+    setMediaError('');
     try {
       const res = await api.listGlobalResources({ limit: 40, cursor: cursor || undefined });
       const items = res.resources || [];
       setMedia((prev) => (cursor ? [...prev, ...items] : items));
       setMediaCursor(res.nextCursor || null);
-    } catch {}
-    finally {
+    } catch (err) {
+      setMediaError((err as Error).message || '作品加载失败');
+    } finally {
       setLoadingMedia(false);
     }
   }, []);
@@ -57,11 +114,10 @@ export function MobileWorksView() {
 
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return projects
-      .filter((p) => !p.archived)
-      .filter((p) => !q || p.title.toLowerCase().includes(q) || (p.latestMessage || '').toLowerCase().includes(q))
-      .sort((a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || ''));
-  }, [projects, query]);
+    return recentProjects.filter((p) =>
+      !q || [p.title, p.category, p.latestMessage, p.description, projectRouteLabel(p)].join(' ').toLowerCase().includes(q),
+    );
+  }, [recentProjects, query]);
 
   const filteredMedia = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -74,16 +130,6 @@ export function MobileWorksView() {
 
   const mediaImages = useMemo(() => filteredMedia.filter((m) => m.mime.startsWith('image/')), [filteredMedia]);
   const mediaAudios = useMemo(() => filteredMedia.filter((m) => m.mime.startsWith('audio/')), [filteredMedia]);
-
-  const handleNewChat = async () => {
-    try {
-      const p = await api.createProject({ title: '随手新对话' });
-      await refreshProjects();
-      navigate({ page: 'studio', projectId: p.id, studio: 'chat' });
-    } catch (err) {
-      notify({ tone: 'error', title: (err as Error).message });
-    }
-  };
 
   const [shareProject, setShareProject] = useState<ProjectSummary | null>(null);
   const handleShareProject = (project: ProjectSummary) => { setMenuProject(null); setShareProject(project); };
@@ -138,7 +184,7 @@ export function MobileWorksView() {
               boxShadow: subTab === 'projects' ? 'var(--shadow-xs)' : 'none',
             }}
           >
-            对话与项目 ({filteredProjects.length})
+            项目 ({filteredProjects.length})
           </button>
           <button
             type="button"
@@ -158,7 +204,7 @@ export function MobileWorksView() {
             图片与音频
           </button>
         </div>
-        <button type="button" className="m-icon-btn" aria-label="新建对话" onClick={handleNewChat} style={{ background: 'var(--brand)', color: 'var(--ink-on-brand)', borderColor: 'transparent' }}>
+        <button type="button" className="m-icon-btn" aria-label="新建项目" onClick={() => setCreateOpen(true)} style={{ background: 'var(--brand)', color: 'var(--ink-on-brand)', borderColor: 'transparent' }}>
           <Plus size={19} />
         </button>
       </div>
@@ -170,20 +216,28 @@ export function MobileWorksView() {
           className="ms-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={subTab === 'projects' ? '搜索项目名称或对话内容…' : '搜索图片或音频名称…'}
+          placeholder={subTab === 'projects' ? '搜索项目、工坊或对话…' : '搜索图片或音频名称…'}
           aria-label="搜索作品"
           style={{ paddingLeft: 40, borderRadius: 999, minBlockSize: 42 }}
         />
       </div>
 
+      {subTab === 'projects' && projectsError && (
+        <div className="m-works-error" role="alert">
+          {projectsError}
+          <Button size="sm" onClick={() => refreshProjects()}>重试</Button>
+        </div>
+      )}
+
       {subTab === 'projects' ? (
         filteredProjects.length === 0 ? (
           <div className="m-card" style={{ textAlign: 'center', padding: '32px 18px', display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
-            <strong>还没有创作项目</strong>
-            <span style={{ fontSize: '0.86rem', color: 'var(--ink-muted)' }}>点下方按钮或回到首页发起你的第一次创作</span>
-            <Button variant="primary" onClick={handleNewChat} style={{ borderRadius: 999 }}>
-              <Plus size={15} /> 新建对话
-            </Button>
+            <strong>{query.trim() ? '没有匹配的项目' : '还没有创作项目'}</strong>
+            {query.trim() ? (
+              <Button variant="secondary" onClick={() => setQuery('')}>清除搜索</Button>
+            ) : (
+              <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={15} /> 新建项目</Button>
+            )}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -191,7 +245,8 @@ export function MobileWorksView() {
               <div key={p.id} className="m-card" style={{ padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10 }}>
                 <button
                   type="button"
-                  onClick={() => navigate(p.category === '全套出品' ? {page: 'produce', projectId: p.id} : { page: 'studio', projectId: p.id, studio: 'chat' })}
+                  className="m-work-resume"
+                  onClick={() => navigate(projectRoute(p))}
                   style={{ flex: 1, minWidth: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 4 }}
                 >
                   <strong style={{ fontSize: '0.96rem', color: 'var(--ink-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -201,7 +256,7 @@ export function MobileWorksView() {
                     {p.latestMessage || p.description || `包含 ${p.assetCount} 份作品`}
                   </span>
                   <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
-                    {formatRelativeTime(p.updatedAt)} · {p.assetCount} 份作品
+                    <b>{projectRouteLabel(p)}</b> · {formatRelativeTime(p.updatedAt)} · {p.assetCount} 份作品
                   </span>
                 </button>
                 <button
@@ -218,12 +273,13 @@ export function MobileWorksView() {
         )
       ) : loadingMedia && media.length === 0 ? (
         <div className="m-card" style={{ textAlign: 'center', color: 'var(--ink-muted)' }}>正在加载作品画廊…</div>
-      ) : mediaImages.length === 0 && mediaAudios.length === 0 ? (
-        <div className="m-card" style={{ textAlign: 'center', padding: '32px 18px', color: 'var(--ink-muted)' }}>
-          还没有生成图片或音频作品，去首页试试「随手画图」或「轻量配音」吧。
-        </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {!mediaError && !filteredMedia.length && (
+            <div className="m-card" style={{ textAlign: 'center', padding: '32px 18px', color: 'var(--ink-muted)' }}>
+              {query.trim() ? '没有匹配的作品' : '暂无图片或音频作品'}
+            </div>
+          )}
           {mediaImages.length > 0 && (
             <div className="m-gallery-grid">
               {mediaImages.map((img) => (
@@ -255,13 +311,21 @@ export function MobileWorksView() {
             </div>
           )}
 
-          {mediaCursor && (
+          {mediaError && <span role="alert" className="m-works-error">{mediaError}</span>}
+          {(mediaCursor || mediaError) && (
             <Button variant="secondary" disabled={loadingMedia} onClick={() => loadMedia(mediaCursor)} style={{ borderRadius: 999 }}>
-              {loadingMedia ? '正在加载…' : '加载更多作品'}
+              {loadingMedia ? '正在加载…' : mediaError ? '重试' : '加载更多作品'}
             </Button>
           )}
+          <Button variant="secondary" onClick={() => navigate({ page: 'resources' })}>
+            <FolderOpen size={16} /> 全部数字资产
+          </Button>
         </div>
       )}
+
+      <MobileBottomSheet open={createOpen} onClose={() => setCreateOpen(false)} title="新建项目">
+        <StudioPicker close={() => setCreateOpen(false)} />
+      </MobileBottomSheet>
 
       {/* Project Action Bottom Sheet */}
       <MobileBottomSheet
@@ -282,16 +346,9 @@ export function MobileWorksView() {
             <Button type="submit" variant="primary" size="lg" style={{ borderRadius: 999 }}>保存新名称</Button>
           </form>
         ) : (
-          <div className="m-list-group">
-            <button type="button" className="m-list-row" onClick={() => { setMenuProject(null); navigate({ page: 'studio', projectId: menuProject.id, studio: 'chat' }); }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><MessageSquare size={18} style={{ color: 'var(--brand)' }} /> 继续对话</span>
-            </button>
-            <button type="button" className="m-list-row" onClick={() => { setMenuProject(null); navigate({ page: 'studio', projectId: menuProject.id, studio: 'image' }); }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><ImageIcon size={18} style={{ color: 'var(--brand)' }} /> 去随手出图</span>
-            </button>
-            <button type="button" className="m-list-row" onClick={() => { setMenuProject(null); navigate({ page: 'studio', projectId: menuProject.id, studio: 'speech' }); }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Mic size={18} style={{ color: 'var(--brand)' }} /> 去轻量配音</span>
-            </button>
+          <>
+            <StudioPicker project={menuProject} close={() => setMenuProject(null)} />
+            <div className="m-list-group">
             <button type="button" className="m-list-row" onClick={() => handleShareProject(menuProject)}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Share2 size={18} style={{ color: 'var(--brand)' }} /> 选择作品并分享</span>
             </button>
@@ -301,7 +358,8 @@ export function MobileWorksView() {
             <button type="button" className="m-list-row" style={{ color: 'var(--danger)' }} onClick={() => handleDeleteProject(menuProject)}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}><Trash2 size={18} /> 删除此项目</span>
             </button>
-          </div>
+            </div>
+          </>
         ))}
       </MobileBottomSheet>
 

@@ -104,7 +104,7 @@ export function CreativeInsightsPanel() {
         <SpotlightCard className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <strong style={{ fontSize: '0.94rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Layers size={15} style={{ color: 'var(--brand)' }} /> 六大工坊创作分布
+              <Layers size={15} style={{ color: 'var(--brand)' }} /> 各工作室创作分布
             </strong>
             <span className="ms-hint" style={{ fontSize: '0.76rem' }}>云端实时同步</span>
           </div>

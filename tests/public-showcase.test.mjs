@@ -12,7 +12,7 @@ async function loadSource(file) {
   return Buffer.from(code).toString('base64');
 }
 
-test('the showcase has 32 interactive cases and renders an edited standalone copy', async () => {
+test('the showcase has six complete collections and renders edited standalone copies', async () => {
   await assert.doesNotReject(access(catalogFile), 'the public showcase catalog exists');
   const catalogUrl = `data:text/javascript;base64,${await loadSource(catalogFile)}`;
   const { showcaseCases, showcaseCategories } = await import(catalogUrl);
@@ -21,12 +21,12 @@ test('the showcase has 32 interactive cases and renders an edited standalone cop
     showcaseCases.map((item) => item.id),
     JSON.parse(await readFile(registry, 'utf8')),
   );
-  assert.equal(showcaseCases.length, 32);
-  assert.equal(new Set(showcaseCases.map((item) => item.id)).size, 32);
-  assert.equal(new Set(showcaseCases.map((item) => item.interaction)).size, 32);
+  assert.equal(showcaseCategories.length, 6);
+  assert.ok(showcaseCases.length >= 36);
+  assert.equal(new Set(showcaseCases.map((item) => item.id)).size, showcaseCases.length);
+  assert.equal(new Set(showcaseCases.map((item) => item.interaction)).size, showcaseCases.length);
   for (const category of showcaseCategories) {
-    const expected = ['campaign', 'audio'].includes(category.id) ? 6 : 5;
-    assert.equal(showcaseCases.filter((item) => item.kind === category.id).length, expected);
+    assert.ok(showcaseCases.filter((item) => item.kind === category.id).length >= 6, category.id);
   }
 
   const renderCode = Buffer.from(await loadSource(rendererFile), 'base64')

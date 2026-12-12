@@ -1,0 +1,119 @@
+.gdai-audio-player {
+  position: fixed;
+  z-index: calc(var(--z-mobile-nav) + 1);
+  inset-inline: 0;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  margin-inline: auto;
+  width: min(536px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  color: var(--ink-primary);
+  font-size: .875rem;
+  line-height: 1.4;
+}
+
+.gdai-audio-player button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--ink-secondary);
+}
+
+.gdai-audio-player button:hover,
+.gdai-audio-player select:hover {
+  background: var(--bg-hover);
+}
+
+.gdai-audio-player .gdai-audio-toggle {
+  background: var(--brand);
+  color: var(--ink-on-brand);
+}
+
+.gdai-audio-player .gdai-audio-toggle:hover {
+  background: var(--brand-hover);
+}
+
+.gdai-audio-detail {
+  min-width: 0;
+  flex: 1;
+}
+
+.gdai-audio-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.gdai-audio-caption strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gdai-audio-caption span {
+  color: var(--ink-muted);
+  font-size: .75rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.gdai-audio-detail input {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.gdai-audio-player select {
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  padding-inline: 5px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+#root:has(.gdai-audio-player) {
+  padding-bottom: 86px;
+}
+
+@media (max-width: 960px) {
+  .gdai-audio-player {
+    gap: 6px;
+    padding-inline: 10px 5px;
+    width: min(536px, calc(100% - 16px));
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #root:has(.gdai-mobile-nav) .gdai-audio-player {
+    bottom: calc(var(--gdai-mobile-nav-height) + 6px);
+  }
+
+  #root:has(.gdai-audio-player) .m-app > .gdai-mobile-nav {
+    margin-top: 76px;
+  }
+
+  #root:has(.gdai-audio-player) .m-studio-page {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  body:not(.is-mobile-app):has(.gdai-audio-player) .ms-toast-stack {
+    bottom: calc(86px + var(--gdai-mobile-nav-height, 0px));
+  }
+}
+
+@media print {
+  .gdai-audio-player { display: none; }
+}

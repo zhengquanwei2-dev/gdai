@@ -35,8 +35,10 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 export function AdminFinancePanel({
+  refreshVersion,
   onInspectUser,
 }: {
+  refreshVersion: number;
   onInspectUser: (userId: string) => void;
 }) {
   const { notify } = useToast();
@@ -73,7 +75,7 @@ export function AdminFinancePanel({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   const s = data?.summary;
   const maxPlanUsers = Math.max(1, ...(data?.planBreakdown || []).map((p) => p.userCount));
@@ -128,7 +130,7 @@ export function AdminFinancePanel({
         <section className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <UserCheck size={17} style={{ color: 'var(--brand)' }} />
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>创作者积分活跃榜 Top 10</h2>
+            <h2 style={{ margin: 0, fontSize: '1rem' }}>积分使用前 10 名</h2>
           </div>
           {!data || data.topConsumers.length === 0 ? (
             <div className="ms-hint">暂无消费记录</div>
@@ -142,7 +144,7 @@ export function AdminFinancePanel({
                   onClick={() => onInspectUser(c.userId)}
                 >
                   <span className="ms-admin-rank-num ms-tabular">{idx + 1}</span>
-                  <span style={{ flex: 1, textAlign: 'left', minWidth: 0 }}>
+                  <span className="admin-rank-identity">
                     <strong>{c.displayName}</strong>{' '}
                     <span className="ms-hint">@{c.username}</span>
                   </span>
@@ -167,7 +169,7 @@ export function AdminFinancePanel({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Coins size={17} style={{ color: 'var(--brand)' }} />
-            <h2 style={{ margin: 0, fontSize: '1rem' }}>全站原子积分账本明细</h2>
+            <h2 style={{ margin: 0, fontSize: '1rem' }}>全站积分明细</h2>
           </div>
           <a className="ms-btn ms-btn-secondary ms-btn-sm" href="/api/admin/ops/finance/export">
             <Download size={14} /> 导出完整账本 CSV

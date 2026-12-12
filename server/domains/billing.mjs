@@ -7,7 +7,7 @@ import { body, json } from '../http.mjs';
 import { runMigrations } from '../db/migrations.mjs';
 import { checkRateLimit, isAdmin, projectScopeClause } from '../security/tenant.mjs';
 
-export const TASK_CREDIT_COSTS = Object.freeze({
+const taskRates = {
   chat: 2,
   auto: 3,
   code: 8,
@@ -15,7 +15,13 @@ export const TASK_CREDIT_COSTS = Object.freeze({
   comfy: 20,
   speech: 3,
   'workflow-assistant': 6,
-});
+};
+
+export const TASK_CREDIT_COSTS = Object.freeze(
+  process.env.MOSHU_BILLING_ENFORCE === '0'
+    ? Object.fromEntries(Object.keys(taskRates).map((kind) => [kind, 0]))
+    : taskRates,
+);
 
 function beijingIso(date = new Date()) {
   return new Date(date.getTime() + 8 * 60 * 60 * 1000).toISOString();
@@ -215,10 +221,17 @@ export function computeUserStorageBytes(userId, user = null) {
       recoveryBytes = Number(snapRow?.total || 0);
     }
   } catch {}
+  // Submission tables are created lazily on first use, including on older installations.
+  const hasSubmissions = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='template_submission_files'").get();
+  const submissionBytes = hasSubmissions
+    ? db.prepare(`SELECT coalesce(sum(length(f.content)),0) AS bytes FROM template_submission_files f
+        JOIN marketplace_items m ON m.id=f.itemId WHERE m.authorId=?`).get(userId).bytes
+    : 0;
   return {
     projectBytes,
     recoveryBytes,
-    totalBytes: projectBytes + recoveryBytes,
+    submissionBytes,
+    totalBytes: projectBytes + recoveryBytes + submissionBytes,
   };
 }
 
@@ -322,7 +335,7 @@ export function reserveCredits({
       effectiveBalance,
       'reserved',
       String(reason).slice(0, 200),
-      JSON.stringify(metadata || {}),
+      JSON.stringify({ ...metadata, estimatedCredits: cost }),
       idempotencyKey || null,
       ts,
     );
@@ -558,30 +571,36 @@ export function redeemCodeForUser(userId, rawCode) {
   });
 }
 
+function listCreditLedger(userId, limit) {
+  // An uncertain image submission keeps its hold until the user verifies the result.
+  return db
+    .prepare(
+      `SELECT c.*, t.state AS taskState
+       FROM credit_ledger c LEFT JOIN tasks t ON t.id=c.taskId AND t.projectId=c.projectId
+       WHERE c.userId=? ORDER BY c.createdAt DESC, c.rowid DESC LIMIT ?`,
+    )
+    .all(userId, limit)
+    .map((row) => ({ ...row, metadata: JSON.parse(row.metadataJson || '{}') }));
+}
+
 export function getBillingOverview(userId, user = null) {
   const acct = ensureQuotaAccount(userId);
   const plan = getPlan(acct.planId);
   const storage = computeUserStorageBytes(userId, user);
-  const ledger = db
-    .prepare('SELECT * FROM credit_ledger WHERE userId=? ORDER BY createdAt DESC LIMIT 50')
-    .all(userId)
-    .map((r) => ({
-      ...r,
-      metadata: JSON.parse(r.metadataJson || '{}'),
-    }));
+  const ledger = listCreditLedger(userId, 50);
 
-  // 14-day daily usage trend
-  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  // Group settled usage by the same Beijing calendar days as the daily cap.
+  const since = new Date(`${todayStr()}T00:00:00+08:00`).getTime() - 13 * 86400000;
   const dailyRows = db
     .prepare(
-      `SELECT substr(createdAt, 1, 10) AS day,
-              sum(CASE WHEN amount < 0 AND status='settled' THEN -amount ELSE 0 END) AS used,
-              sum(CASE WHEN amount > 0 AND status='settled' THEN amount ELSE 0 END) AS added
+      `SELECT date(coalesce(settledAt,createdAt), '+8 hours') AS day,
+              sum(CASE WHEN amount < 0 AND kind IN ('usage','charge') THEN -amount ELSE 0 END) AS used,
+              sum(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS added
        FROM credit_ledger
-       WHERE userId=? AND createdAt >= ?
+       WHERE userId=? AND status='settled' AND coalesce(settledAt,createdAt) >= ?
        GROUP BY day ORDER BY day ASC`,
     )
-    .all(userId, since);
+    .all(userId, new Date(since).toISOString());
 
   return {
     account: {
@@ -654,11 +673,7 @@ export async function handleBillingApi(req, res, url, auth) {
 
   if (path === '/api/billing/ledger' && method === 'GET') {
     const limit = Math.min(200, Math.max(10, Number(url.searchParams.get('limit') || 60)));
-    const rows = db
-      .prepare('SELECT * FROM credit_ledger WHERE userId=? ORDER BY createdAt DESC LIMIT ?')
-      .all(auth.user.id, limit)
-      .map((r) => ({ ...r, metadata: JSON.parse(r.metadataJson || '{}') }));
-    json(res, { ledger: rows });
+    json(res, { ledger: listCreditLedger(auth.user.id, limit) });
     return true;
   }
 

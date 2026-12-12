@@ -1,0 +1,41 @@
+.ms-studio-root { min-width: 0; background: var(--bg-canvas); }
+.ms-studio-bar-lead, .ms-studio-switcher, .ms-studio-switcher button, .ms-studio-task-actions, .ms-studio-bg-summary, .ms-refine-bar, .ms-studio-reconnect { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ms-studio-bar-lead { flex: 1; }
+.ms-studio-project-select { width: clamp(110px, 12vw, 194px); text-overflow: ellipsis; }
+.ms-studio-switcher { gap: 3px; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; padding: 3px; }
+.ms-studio-switcher button { position: relative; flex: none; gap: 6px; min-height: 36px; border: 0; padding: 6px 11px; border-radius: var(--radius-sm); color: var(--ink-secondary); background: transparent; cursor: pointer; white-space: nowrap; transition: background var(--dur-fast); }
+.ms-studio-switcher button:hover { background: var(--bg-subtle); }
+.ms-studio-switcher [aria-selected=true] { color: var(--brand); background: var(--brand-soft); font-weight: 650; }
+.ms-studio-short { display: none; }
+.ms-studio-count, .ms-studio-asset-count { font-size: .78rem; min-width: 1.4em; border-radius: var(--radius-pill); color: var(--brand); background: var(--bg-surface); }
+.ms-studio-loading { padding: 20px; color: var(--ink-muted); margin: auto; }
+.ms-studio-reconnect, .ms-studio-notice, .ms-studio-bg-rail, .ms-refine-bar { padding: 8px 14px; color: var(--ink-secondary); background: var(--surface-2); font-size: .86rem; flex-shrink: 0; }
+.ms-studio-reconnect, .ms-task-monitor.is-warning { background: var(--warning-soft); color: var(--warning); }
+.ms-studio-bg-rail { max-height: 30dvh; overflow-y: auto; }
+.ms-studio-task-message, .ms-refine-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.ms-studio-task-actions, .ms-refine-bar { flex-wrap: wrap; }
+.ms-studio-bg-summary .ms-select { min-width: 0; width: auto; max-width: 60%; }
+.ms-refine-fields { display: grid; gap: 14px; border: 0; min-width: 0; padding: 0; }
+.ms-refine-fields textarea { min-height: 170px; }
+.ms-task-monitor.is-failed { background: var(--danger-soft); }
+.ms-task-monitor.is-done { border-color: var(--brand-border); }
+@media (max-width: 1280px) {
+  .ms-studio-short { display: inline; }
+  .ms-studio-label { display: none; }
+  .ms-studio-switcher button { padding-inline: 8px; }
+}
+@media (max-width: 960px) {
+  .ms-studio-project-select { display: none; }
+  .ms-studio-switcher button { flex-direction: column; font-size: .76rem; min-height: 44px; line-height: 1.2; gap: 4px; }
+  .ms-studio-count, .ms-studio-asset-count { position: absolute; top: 0; right: 0; font-size: .65rem; }
+  .ms-studio-bg-summary { flex-wrap: wrap; }
+  .ms-studio-actions-mobile { align-items: center; gap: 4px; }
+}
+@media (max-width: 520px) {
+  .ms-studio-hide-xs { display: none; }
+  .ms-studio-switcher { flex: 1; justify-content: space-between; gap: 0; }
+  .ms-studio-switcher button { flex: 1 0 auto; padding: 5px 6px; }
+  .ms-studio-actions-mobile .ms-studio-short { display: none; }
+  .ms-studio-bar { gap: 4px; padding: 3px 6px; }
+  .ms-refine-title { display: none; }
+}

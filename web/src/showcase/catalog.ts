@@ -1,10 +1,10 @@
 export const showcaseCategories = [
-  { id: 'campaign', label: '品牌上新', short: '发布', color: '#234b3e' },
-  { id: 'social', label: '社媒内容', short: '社媒', color: '#763b4c' },
-  { id: 'design', label: '视觉设计', short: '视觉', color: '#674338' },
-  { id: 'audio', label: '配音故事', short: '配音', color: '#31566b' },
-  { id: 'site', label: '互动网页', short: '网页', color: '#345944' },
-  { id: 'game', label: '网页小游戏', short: '游戏', color: '#5d4873' },
+  { id: 'social', label: '社媒图文', short: '图文', color: '#196452' },
+  { id: 'audio', label: '有声创作', short: '有声', color: '#31566b' },
+  { id: 'design', label: '个人视觉', short: '视觉', color: '#674338' },
+  { id: 'site', label: '生活与活动', short: '生活', color: '#345944' },
+  { id: 'game', label: '趣味互动', short: '互动', color: '#5d4873' },
+  { id: 'campaign', label: '商业创作', short: '商业', color: '#763b4c' },
 ] as const;
 
 export type ShowcaseKind = (typeof showcaseCategories)[number]['id'];
@@ -76,7 +76,7 @@ const samples: readonly Sample[] = [
     'campaign',
     '窗间微光',
     '廊下灯具',
-    '为可调光桌灯制作发布页，试听三种灯光场景。',
+    '为可调光桌灯制作发布页，切换三种灯光场景。',
     '切换灯光',
     'lamp',
     '光',
@@ -128,6 +128,22 @@ const samples: readonly Sample[] = [
     '09-08',
   ],
   [
+    'coastal-diary',
+    'social',
+    '海边一日旅行手记',
+    '阿禾的周末',
+    '把一天留给海边。早上沿着浪花走，下午去看海岬，日落前赶到沙滩，正好拍下三张喜欢的照片。',
+    '翻看旅行图文',
+    'diary',
+    '海',
+    ['#e1f2f1', '#0c6060'],
+    [
+      '沿海岸线往前走，浪花打上来就往后退两步。第一张照片留给早晨透亮的海水。',
+      '午后沿着小路走到海岬。等白浪撞上礁石，从树枝之间拍下这片海。',
+      '太阳快落下时，沙滩成了一面镜子。等一朵浪退回去，再按下快门。',
+    ],
+  ],
+  [
     'song-kitchen',
     'social',
     '一周宋式食记',
@@ -161,7 +177,7 @@ const samples: readonly Sample[] = [
     'itinerary',
     '行',
     ['#e3e1f1', '#605182'],
-    ['清晨过站，记录站牌', '午后沿河散步', '黄昏乘上返程车'],
+    ['清晨过站，记录远行的列车', '午后沿河散步', '黄昏在返程车上看古城'],
   ],
   [
     'book-notes',
@@ -186,6 +202,18 @@ const samples: readonly Sample[] = [
     '巷',
     ['#e8d9cf', '#784b36'],
     ['00–08 秒：砖墙上还留着蓝色门牌', '08–34 秒：街坊讲老店从前的位置', '34–60 秒：天色将暗，巷子开始亮灯'],
+  ],
+  [
+    'studio-card',
+    'design',
+    '林夏的摄影名片',
+    '林夏',
+    '我拍自然光下的人像，也帮客人把一场聚会做成能翻很多年的相册。',
+    '翻看名片',
+    'business-card',
+    '夏',
+    ['#e9ede0', '#355036'],
+    ['独立摄影师', '人像写真 · 家庭纪实 · 活动跟拍', '预约拍摄请写信至 hello@example.com'],
   ],
   [
     'ink-posters',
@@ -245,7 +273,7 @@ const samples: readonly Sample[] = [
     'arrange',
     '影',
     ['#dce4df', '#466052'],
-    ['晨市灯影', '楼梯尽头', '北岸雾线'],
+    ['晨市灯影', '长廊尽头', '北岸雾线'],
   ],
   [
     'opening-invite',
@@ -270,7 +298,7 @@ const samples: readonly Sample[] = [
     'audio',
     '檐下等雨',
     '檐雨剧场',
-    '一个有三段旁白的雨夜故事，用设备语音试听。',
+    '一封信在雨夜被悄悄放下。分三段听完这个故事。',
     '试听雨夜旁白',
     'rain',
     '雨',
@@ -342,6 +370,20 @@ const samples: readonly Sample[] = [
     ['清晨上行', '傍晚回落', '夜场双音'],
   ],
   [
+    'dinner-poll',
+    'site',
+    '周末聚餐吃什么',
+    '小满的饭搭子',
+    '这次去谁家吃？在同一台手机上轮流投票，选出大家最想吃的一桌菜。',
+    '给菜单投票',
+    'poll',
+    '聚',
+    ['#fff0da', '#9c452e'],
+    ['小满家的番茄锅', '阿青家的手工饺子', '乐乐家的烤肉饭'],
+    '',
+    '周六 18:30',
+  ],
+  [
     'porcelain-portfolio',
     'site',
     '东方雅瓷作品集',
@@ -371,7 +413,7 @@ const samples: readonly Sample[] = [
     '野花来信邀请函',
     '野花见面局',
     '填写一份本地活动回执，预览邀请卡。',
-    '填写试听回执',
+    '填写活动回执',
     'rsvp',
     '帖',
     ['#f2dcdc', '#894c56'],
@@ -402,6 +444,18 @@ const samples: readonly Sample[] = [
     '记',
     ['#dce8e8', '#3b6469'],
     ['下载离线交通图', '携带雨具和水杯', '备份住宿电话'],
+  ],
+  [
+    'beat-studio',
+    'game',
+    '八拍节奏挑战',
+    '果冻小游戏',
+    '选一种打击乐，听四拍预备音，跟着亮起的节拍敲八下。',
+    '开始打节拍',
+    'rhythm',
+    '拍',
+    ['#f5e6ed', '#7f2359'],
+    ['低鼓', '木鱼', '铃音'],
   ],
   [
     'dew-garden',
@@ -468,6 +522,7 @@ const samples: readonly Sample[] = [
 export interface ShowcaseCase {
   id: string;
   kind: ShowcaseKind;
+  cover: string;
   title: string;
   description: string;
   action: string;
@@ -482,6 +537,7 @@ export const showcaseCases: readonly ShowcaseCase[] = samples.map(
   ([id, kind, title, brand, description, action, interaction, motif, palette, copy, price, date]) => ({
     id,
     kind,
+    cover: `/showcase/${id}.webp`,
     title,
     description,
     action,
@@ -489,7 +545,7 @@ export const showcaseCases: readonly ShowcaseCase[] = samples.map(
     motif,
     palette,
     copy,
-    seed: { title, templateId: id, kind, brand, price, date, prompt: description },
+    seed: { title, templateId: id, kind, brand, price, date, prompt: description, items: [...copy] },
   }),
 );
 
@@ -519,24 +575,5 @@ export function trackShowcase(
   templateId: string,
   event: 'view' | 'edit' | 'start' | 'download' | 'continue',
 ) {
-  let visitor = '',
-    source = 'direct';
-  try {
-    const key = 'gdai:showcase:visitor';
-    visitor = localStorage.getItem(key) || crypto.randomUUID();
-    localStorage.setItem(key, visitor);
-    const campaign = new URLSearchParams(location.search).get('utm_source')?.toLowerCase();
-    source = campaign || sessionStorage.getItem('gdai:showcase:source') || 'direct';
-    if (!['wechat', 'xiaohongshu', 'douyin', 'share', 'direct'].includes(source)) source = 'other';
-    sessionStorage.setItem('gdai:showcase:source', source);
-  } catch {
-    /* Counting an action also works with browser storage disabled. */
-  }
-  const device = window.innerWidth <= 820 ? 'phone' : 'desktop';
-  void fetch('/api/public/showcase/event', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ templateId, event, visitor, device, source }),
-    keepalive: true,
-  }).catch(() => {});
+  window.gdaiShowcaseMetrics?.track(event, templateId);
 }

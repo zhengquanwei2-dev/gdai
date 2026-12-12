@@ -151,14 +151,14 @@ test('Phase 13 Deep Fixes: Keep-Alive State, Model Picker, Fish Audio Voices & D
       if (r.status() >= 400 && !u.includes('/api/auth/me')) failedHttp.push(`${r.status()} ${u}`);
     });
 
-    // Sign in + complete onboarding
-    await page.goto(`${BASE}/auth`, { waitUntil: 'networkidle' });
+    // Sign in and wait for the authenticated creation tools.
+    await page.goto(`${BASE}/auth`, { waitUntil: 'domcontentloaded' });
     await page.fill('#auth-u', 'admin');
     await page.fill('#auth-pw', ADMIN_PASS);
     await completeAuthHumanChallenge(page);
     await page.click('button[type="submit"]');
-    await page.waitForSelector('text=首次使用专属引导', { timeout: 10000 });
-    await page.click('button:has-text("保存偏好并开始创作")');
+    await page.getByRole('region', { name: '今天想做点什么？' }).waitFor({ timeout: 15000 });
+    await page.getByRole('button', { name: '创作工具', exact: true }).waitFor();
 
     // Seed real local mock providers via authenticated browser fetch: OpenAI (chat/coding/image) + Fish Audio (speech)
     const seeded = await page.evaluate(async (mockBase) => {
@@ -205,9 +205,10 @@ test('Phase 13 Deep Fixes: Keep-Alive State, Model Picker, Fish Audio Voices & D
     assert.ok(seeded.p1?.id && seeded.p2?.id, `Mock providers should be created: ${JSON.stringify(seeded)}`);
 
     // Create project and navigate to ChatStudio
-    await page.click('aside button[aria-label="新建项目"]');
+    await page.getByRole('button', { name: '创作工具', exact: true }).click();
+    await page.getByRole('dialog', { name: '选择创作工作室' }).getByRole('button', { name: '在AI 对话中继续' }).click();
     await page.waitForURL(/\/studio\/[a-f0-9-]{36}\/chat/, { timeout: 10000 });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
 
     // 1. Verify Model Picker is visible in ChatStudio + draft survives tab switches (Keep-Alive!)
     await page.waitForSelector('select[aria-label="选择本项目对话模型"]', { timeout: 8000 });
@@ -229,6 +230,16 @@ test('Phase 13 Deep Fixes: Keep-Alive State, Model Picker, Fish Audio Voices & D
 
     // Enter script text & run real async Fish Audio synthesis (also measure SSE billing storm!)
     await page.fill('textarea[aria-label="第 1 段台词"]', '欢迎使用模枢配音导演台，支持实时音色库与自动同步。');
+    await page.getByRole('button', { name: '字幕校时与导出' }).click();
+    const timeline = page.getByRole('dialog', { name: '字幕校时与导出' });
+    await timeline.getByText('时间估算').first().waitFor();
+    await timeline.getByLabel('第 1 句字幕').fill('第一句手工校对');
+    const exportSrt = page.waitForEvent('download');
+    await timeline.getByRole('button', { name: '导出 SRT' }).click();
+    const srt = await exportSrt;
+    assert.match(srt.suggestedFilename(), /\.srt$/);
+    assert.match(fs.readFileSync(await srt.path(), 'utf8'), /第一句手工校对/);
+    await page.keyboard.press('Escape');
     trackingSpeechBurst = true;
     await page.click('button:has-text("生成本段")');
     await page.waitForSelector('button[aria-label="播放波形试听"]', { timeout: 15000 });
@@ -261,8 +272,8 @@ test('Phase 13 Deep Fixes: Keep-Alive State, Model Picker, Fish Audio Voices & D
     await page.click('button[role="tab"]:has-text("对话")');
     const keptDraft = await page.inputValue('textarea[aria-label="输入对话内容"]');
     assert.equal(keptDraft, '未发送的对话草稿必须跨标签保留！', 'ChatStudio unsaved draft must survive tab switches');
-    const studioToggleVisible = await page.locator('button:has-text("工坊记录")').isVisible();
-    assert.ok(studioToggleVisible, 'ChatStudio should fold external studio-dispatched tasks behind toggle');
+    const studioToggle = page.getByRole('button', { name: /^工坊记录/ });
+    await studioToggle.waitFor({ state: 'visible', timeout: 8000 });
     const pollutedPromptCount = await page.locator('.ms-msg-bubble:has-text("宋代青瓷茶盏，自然窗光")').count();
     assert.equal(pollutedPromptCount, 0, 'ImageStudio generation must NOT pollute ChatStudio main thread by default');
     await assertClean(page, 'chat-studio-isolated');
@@ -320,13 +331,14 @@ test('Phase 13 Deep Fixes: Keep-Alive State, Model Picker, Fish Audio Voices & D
     const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const mPage = await mCtx.newPage();
     mPage.on('pageerror', (e) => pageErrs.push(e.message));
-    await mPage.goto(`${BASE}/auth`, { waitUntil: 'networkidle' });
+    await mPage.goto(`${BASE}/auth`, { waitUntil: 'domcontentloaded' });
     await mPage.fill('#m-auth-user', 'admin');
     await mPage.fill('#m-auth-pw', ADMIN_PASS);
     await completeAuthHumanChallenge(mPage);
     await mPage.click('button[type="submit"]');
-    await mPage.waitForTimeout(700);
-    await mPage.goto(page.url(), { waitUntil: 'networkidle' });
+    await mPage.getByRole('region', { name: '今天想做点什么？' }).waitFor();
+    await mPage.goto(page.url(), { waitUntil: 'domcontentloaded' });
+    await mPage.locator('#m-speech-text').waitFor();
     await assertClean(mPage, 'mobile-speech-390');
     await shot(mPage, '08_mobile_speech_390');
     await mCtx.close();

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
-  Check,
   Code2,
   Copy,
   Download,
@@ -13,7 +12,6 @@ import {
   Layers,
   LayoutDashboard,
   List,
-  Loader2,
   Mic,
   Monitor,
   PanelLeft,
@@ -23,7 +21,6 @@ import {
   PinOff,
   Play,
   Plus,
-  Quote,
   RefreshCw,
   Send,
   Settings,
@@ -36,11 +33,12 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../core/api';
+import { CreditQuote, CreditReceipt } from '../../core/billing';
 import { AiContentNotice } from '../../ui/AiContentNotice';
 import { copyText } from '../../core/clipboard';
-import { useActiveTasks, useAudioControl, useAuth, useCapabilities, useToast } from '../../core/store';
+import { useAudioControl, useAuth, useCapabilities, useToast } from '../../core/store';
 import { useRouter } from '../../core/router';
-import type { ProjectDetail } from '../../core/types';
+import type { Message, ProjectDetail } from '../../core/types';
 import { Badge, Button, formatRelativeTime } from '../../ui/Primitives';
 import { Modal } from '../../ui/Modal';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -49,8 +47,8 @@ import { MarkdownView, type ExtractedArtifact } from '../../ui/MarkdownView';
 import { PromptCraftModal } from '../../ui/PromptCraftModal';
 import { isStudioDispatchedTask } from '../StudioTaskMonitor';
 import { StudioModelPicker } from '../StudioModelPicker';
-import { usePersistentDraft, writeDraftText } from '../../core/draftStore';
-import { consumeStudioHandoff, pinAssetToProjectCanvas, setStudioHandoff } from '../studioHandoff';
+import { writeDraftText } from '../../core/draftStore';
+import { consumeStudioHandoff, pinAssetToProjectCanvas, setStudioHandoff, studioPath } from '../studioHandoff';
 import {
   orbAgentDone,
   orbAgentError,
@@ -64,6 +62,9 @@ import {
 import { InlineOrbAvatar } from '../../orb/InlineOrbAvatar';
 import { JellyMascotMark } from '../../ui/JellyMascotMark';
 import { ChatLiveResponseCard } from './ChatLiveResponseCard';
+import { ChatHistory, initialConversation, useChatScroll } from './ChatHistory';
+import { ChatMessageTools, originalQuestions } from './ChatMessageTools';
+import { chatModes, useChatSubmission, type ChatMode } from './ChatSubmission';
 
 const PERSONA_PRESETS = [
   { id: 'architect', label: '全栈架构师', prompt: '你现在担任首席全栈架构师：输出高内聚、可扩展的技术方案与清洁代码，重点指出边界风险与性能优化点。' },
@@ -102,8 +103,6 @@ const QUICK_PROMPT_TEMPLATES = [
     text: '请以严苛评审视角指出以下内容的逻辑漏洞、边界风险与遗漏项，并给出最小可行改进建议：\n',
   },
 ];
-
-const CONTINUE_GENERATION_PROMPT = '请接着上面的内容继续输出，不要重复已写部分。';
 
 function getConvTitlesStorageKey(projectId: string): string {
   return `moshu:conv-titles:${projectId}`;
@@ -152,14 +151,11 @@ export function ChatStudio({
   const { playTrack } = useAudioControl();
   const { user } = useAuth();
   const { capabilitiesHealth } = useCapabilities();
-  const { refreshTasks } = useActiveTasks();
   const { navigate } = useRouter();
-  const [activeConvId, setActiveConvId] = useState<string>(
-    () => project.conversations.find((c) => !c.archived)?.id || project.id,
-  );
+  const [activeConvId, setActiveConvId] = useState(() => initialConversation(project));
   const [showSidebar, setShowSidebar] = useState(() => {
     if (typeof window !== 'undefined' && window.innerWidth <= 960) return false;
-    const initConvId = project.conversations.find((c) => !c.archived)?.id || project.id;
+    const initConvId = activeConvId;
     const initMsgs = project.messages.filter((m) => {
       if ((m.conversationId || project.id) !== initConvId) return false;
       const linked = m.taskId ? project.tasks.find((t) => t.id === m.taskId) : null;
@@ -178,21 +174,11 @@ export function ChatStudio({
   const [convFlagOverrides, setConvFlagOverrides] = useState<
     Record<string, { pinned?: boolean; archived?: boolean }>
   >({});
-  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
-  const [editingDraft, setEditingDraft] = useState('');
-
   useEffect(() => {
     setCustomConvTitles(readCustomConvTitles(project.id));
     setConvFlagOverrides({});
     setRenamingConv(null);
-    setEditingMsgId(null);
-    setEditingDraft('');
   }, [project.id]);
-
-  useEffect(() => {
-    setEditingMsgId(null);
-    setEditingDraft('');
-  }, [activeConvId]);
 
   const getConvTitle = (conv?: { id: string; title: string } | null): string => {
     if (!conv) return '项目对话';
@@ -225,12 +211,7 @@ export function ChatStudio({
     () => effectiveConversations.filter((c) => Boolean(c.archived)).length,
     [effectiveConversations],
   );
-  const { value: input, setValue: setInput, clear: clearInputDraft } = usePersistentDraft(
-    `chat:${project.id}:${activeConvId}`,
-  );
-  const [mode, setMode] = useState<'auto' | 'chat' | 'code' | 'image'>('auto');
-  const [attachedIds, setAttachedIds] = useState<string[]>([]);
-  const [sending, setSending] = useState(false);
+  const [mode, setMode] = useState<ChatMode>('auto');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [dismissedTaskId, setDismissedTaskId] = useState<string | null>(null);
   const [showStudioEvents, setShowStudioEvents] = useState(false);
@@ -241,22 +222,7 @@ export function ChatStudio({
   const [activePersona, setActivePersona] = useState<string>('');
   const [artifactTab, setArtifactTab] = useState<'preview' | 'code'>('preview');
   const [artifactViewport, setArtifactViewport] = useState<'desktop' | 'mobile'>('desktop');
-  const [msgFilter, setMsgFilter] = useState('');
   const [preservedPartial, setPreservedPartial] = useState<{ taskId: string; convId: string; text: string } | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  // Consume cross-studio handoff whenever ChatStudio mounts OR becomes active again
-  useEffect(() => {
-    if (!active) return;
-    const handoff = consumeStudioHandoff(project.id, 'chat');
-    if (handoff?.assetId) {
-      setAttachedIds((prev) => (prev.includes(handoff.assetId!) ? prev : [...prev, handoff.assetId!]));
-      notify({ tone: 'info', title: '已将该资产自动附加到当前对话输入框' });
-    }
-    if (handoff?.prompt) {
-      setInput((prev) => prev || handoff.prompt!);
-    }
-  }, [project.id, active, notify]);
 
   const taskById = useMemo(() => {
     const map = new Map(project.tasks.map((t) => [t.id, t]));
@@ -264,7 +230,6 @@ export function ChatStudio({
   }, [project.tasks]);
 
   const { convMessages, hiddenStudioCount } = useMemo(() => {
-    const q = msgFilter.trim().toLowerCase();
     let hidden = 0;
     const list = project.messages.filter((m) => {
       if ((m.conversationId || project.id) !== activeConvId) return false;
@@ -273,11 +238,11 @@ export function ChatStudio({
         hidden += 1;
         return false;
       }
-      if (q && !m.content.toLowerCase().includes(q)) return false;
       return true;
     });
     return { convMessages: list, hiddenStudioCount: hidden };
-  }, [project.messages, project.id, activeConvId, msgFilter, taskById, showStudioEvents]);
+  }, [project.messages, project.id, activeConvId, taskById, showStudioEvents]);
+  const prompts = useMemo(() => originalQuestions(convMessages), [convMessages]);
 
   const runningTask = useMemo(
     () =>
@@ -289,6 +254,31 @@ export function ChatStudio({
       ),
     [project.tasks, project.id, activeConvId],
   );
+
+  const scroll = useChatScroll(project.id, activeConvId, convMessages.length, runningTask?.partial);
+  const {
+    input, setInput, attachedIds, setAttachedIds, sending, handleSend, canSend,
+    setQuote, quotePreview, repeatModal, setRepeat,
+  } = useChatSubmission({
+    project, convId: activeConvId, mode, busy: Boolean(runningTask), onRefresh,
+    onStart: () => orbAgentThinking('bloom'),
+    onError: orbAgentError,
+    onSent: () => {
+      setDismissedTaskId(null);
+      setPreservedPartial(null);
+      scroll.jumpToEnd();
+    },
+  });
+
+  useEffect(() => {
+    if (!active) return;
+    const handoff = consumeStudioHandoff(project.id, 'chat');
+    if (!handoff) return;
+    const ids = handoff.assetIds || (handoff.assetId ? [handoff.assetId] : []);
+    if (ids.length) setAttachedIds((prev) => [...new Set([...prev, ...ids])]);
+    const prompt = handoff.prompt?.trim();
+    if (prompt) setInput((prev) => [prev, prompt].filter(Boolean).join('\n\n'));
+  }, [project.id, active, setInput, setAttachedIds]);
 
   const latestConvTask = useMemo(() => {
     const convTasks = project.tasks
@@ -351,15 +341,11 @@ export function ChatStudio({
     else navigate({ page: 'settings', section: 'byok' });
   };
 
-  const [showJumpBottom, setShowJumpBottom] = useState(false);
-  const [copiedMsgId, setCopiedMsgId] = useState<string>('');
   const [chatDragOver, setChatDragOver] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const stickToBottomRef = useRef(true);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const dragDepthRef = useRef(0);
   const outlineWrapRef = useRef<HTMLDivElement | null>(null);
-  const msgRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const userTurns = useMemo(
     () => convMessages.filter((m) => m.role === 'user'),
@@ -388,11 +374,12 @@ export function ChatStudio({
     };
   }, [outlineOpen]);
 
-  const scrollToMessage = (msgId: string) => {
+  const openConversation = (convId: string, message?: Message) => {
     setOutlineOpen(false);
-    stickToBottomRef.current = false;
-    const el = msgRowRefs.current.get(msgId);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setActiveConvId(convId);
+    if (message) scroll.setTarget(message);
+    else scroll.jumpToEnd();
+    if (window.innerWidth <= 960) setShowSidebar(false);
   };
 
   const attachUploadedFiles = async (files: File[], sourceLabel: string) => {
@@ -411,22 +398,6 @@ export function ChatStudio({
       notify({ tone: 'error', title: '上传附件失败', description: (err as Error).message });
     }
   };
-
-  const handleChatScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const nearBottom = dist < 84;
-    stickToBottomRef.current = nearBottom;
-    setShowJumpBottom(!nearBottom && el.scrollHeight > el.clientHeight + 140);
-  };
-
-  useEffect(() => {
-    if (!stickToBottomRef.current) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'auto' });
-  }, [convMessages.length, runningTask?.partial?.length]);
 
   const orbTaskIdRef = useRef<string | null>(null);
   const orbFedLenRef = useRef<number>(0);
@@ -498,46 +469,6 @@ export function ChatStudio({
     downloadMarkdownFile(`${project.title}-对话记录.md`, doc, '已导出当前对话为 Markdown 文档');
   };
 
-  const sendPromptContent = async (rawContent: string, clearComposer: boolean) => {
-    const content = rawContent.trim();
-    if (!content || sending) return;
-    setSending(true);
-    orbAgentThinking('bloom');
-    try {
-      setDismissedTaskId(null);
-      await api.sendMessage(project.id, {
-        content,
-        mode,
-        conversationId: activeConvId,
-        assetIds: clearComposer ? attachedIds : [],
-        options: { sourceStudio: 'chat' },
-      });
-      if (clearComposer) {
-        clearInputDraft();
-        setAttachedIds([]);
-      }
-      setPreservedPartial(null);
-      await Promise.all([onRefresh(), refreshTasks()]);
-      window.setTimeout(() => {
-        scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-      }, 80);
-    } catch (err) {
-      orbAgentError();
-      notify({ tone: 'error', title: '发送失败', description: (err as Error).message });
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleSend = async (ev?: React.FormEvent) => {
-    ev?.preventDefault();
-    await sendPromptContent(input, true);
-  };
-
-  const handleContinueGeneration = async () => {
-    await sendPromptContent(CONTINUE_GENERATION_PROMPT, false);
-  };
-
   const handleInsertQuickTemplate = (tplText: string) => {
     const hadInput = input.trim().length > 0;
     setInput((prev) => {
@@ -558,7 +489,6 @@ export function ChatStudio({
       await onRefresh();
       writeDraftText(`chat:${project.id}:${conv.id}`, sourceContent);
       setActiveConvId(conv.id);
-      setInput(sourceContent);
       notify({ tone: 'info', title: '已创建平行对话分支，可修改提示词对比结果' });
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
@@ -578,13 +508,13 @@ export function ChatStudio({
           ? undefined
           : () => {
               setStudioHandoff({ projectId: project.id, target: 'code', filePath: filename });
-              navigate({ page: 'studio', projectId: project.id, studio: 'code' });
+              navigate(studioPath(project.id, 'code'));
             },
       });
       await onRefresh();
       if (openInIde) {
         setStudioHandoff({ projectId: project.id, target: 'code', filePath: filename });
-        navigate({ page: 'studio', projectId: project.id, studio: 'code' });
+        navigate(studioPath(project.id, 'code'));
       }
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
@@ -698,14 +628,6 @@ export function ChatStudio({
     }
   };
 
-  const handleSubmitInlineEdit = async () => {
-    const edited = editingDraft.trim();
-    if (!edited || sending) return;
-    setEditingMsgId(null);
-    setEditingDraft('');
-    await sendPromptContent(edited, false);
-  };
-
   const handleSendCodeToIde = async (lang: string, code: string) => {
     const normalized = (lang || '').toLowerCase().trim();
     const fileMap: Record<string, string> = {
@@ -729,7 +651,7 @@ export function ChatStudio({
         filePath: filename,
       });
       notify({ tone: 'success', title: `已导入 ${filename} 并跳转编程 IDE` });
-      navigate({ page: 'studio', projectId: project.id, studio: 'code' });
+      navigate(studioPath(project.id, 'code'));
     } catch (err) {
       notify({ tone: 'error', title: '导入编程 IDE 失败', description: (err as Error).message });
     }
@@ -776,14 +698,7 @@ export function ChatStudio({
                 </Button>
               </div>
             </div>
-          <input
-            className="ms-input"
-            style={{ minBlockSize: 34, fontSize: '0.82rem' }}
-            value={msgFilter}
-            onChange={(e) => setMsgFilter(e.target.value)}
-            placeholder="筛选当前对话消息…"
-            aria-label="筛选当前对话消息"
-          />
+          <ChatHistory project={project} titles={customConvTitles} includeStudioEvents={showStudioEvents} onSelect={openConversation}>
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {sortedConversations.map((c) => {
               const isActive = c.id === activeConvId;
@@ -794,10 +709,7 @@ export function ChatStudio({
                     type="button"
                     className={`ms-nav-item ${isActive ? 'is-active' : ''}`}
                     style={{ minBlockSize: 36 }}
-                    onClick={() => {
-                      setActiveConvId(c.id);
-                      if (window.innerWidth <= 960) setShowSidebar(false);
-                    }}
+                    onClick={() => openConversation(c.id)}
                   >
                     {Boolean(c.pinned) && (
                       <Pin size={12} aria-hidden="true" style={{ color: 'var(--brand)', flexShrink: 0 }} />
@@ -855,6 +767,7 @@ export function ChatStudio({
               </button>
             )}
           </div>
+          </ChatHistory>
         </aside>
         </>
       )}
@@ -900,7 +813,7 @@ export function ChatStudio({
         )}
         <div className="ms-chat-header">
           <div className="ms-chat-header-left">
-            <Button size="icon" variant="ghost" aria-label="切换对话侧栏" onClick={() => setShowSidebar((v) => !v)}>
+            <Button size="icon" variant="ghost" aria-label="切换对话侧栏" title="查找历史对话" aria-expanded={showSidebar} onClick={() => setShowSidebar((v) => !v)}>
               <PanelLeft size={16} />
             </Button>
             {convMessages.length > 0 && !sending && !runningTask && (
@@ -1013,7 +926,7 @@ export function ChatStudio({
                         <button
                           key={turn.id}
                           type="button"
-                          onClick={() => scrollToMessage(turn.id)}
+                          onClick={() => openConversation(activeConvId, turn)}
                           style={{
                             display: 'flex',
                             alignItems: 'flex-start',
@@ -1088,7 +1001,7 @@ export function ChatStudio({
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <AlertTriangle size={14} style={{ color: 'var(--warning)', flexShrink: 0 }} aria-hidden="true" />
               <span>
-                <strong>对话模型未接入 API 密钥</strong> — 配置后即可体验多轮对话、代码生成与智能调度（未成功执行不扣积分）。
+                <strong>对话模型尚未配置</strong>
               </span>
             </span>
             <Button size="sm" variant="primary" onClick={openModelSettings}>
@@ -1097,7 +1010,7 @@ export function ChatStudio({
           </div>
         )}
 
-        <div ref={scrollRef} className="ms-chat-scroll" onScroll={handleChatScroll}>
+        <div ref={scroll.scrollRef} className="ms-chat-scroll" onScroll={scroll.onScroll}>
           {convMessages.length === 0 && !sending && !runningTask ? (
             <div className="ms-chat-hero">
               <InlineOrbAvatar
@@ -1110,9 +1023,6 @@ export function ChatStudio({
                 label="果冻AI 对话形象"
               />
               <h2 className="ms-chat-hero-title">你好，今天想和小果冻一起创作什么？</h2>
-              <p className="ms-chat-hero-sub">
-                输入 <code>/</code> 呼出快捷指令，支持多轮上下文、思考过程折叠、右侧分屏实时预览网页作品，还能随时一键转去生图、写代码或配音。
-              </p>
               <div className="ms-chat-starter-grid">
                 {[
                   {
@@ -1167,7 +1077,7 @@ export function ChatStudio({
             </div>
           ) : (
             convMessages.map((msg, msgIdx) => {
-              const linkedTask = msg.taskId ? project.tasks.find((t) => t.id === msg.taskId) : null;
+              const linkedTask = msg.taskId ? taskById.get(msg.taskId) : undefined;
               const isLastInterruptedAssistant =
                 !sending &&
                 !runningTask &&
@@ -1177,10 +1087,9 @@ export function ChatStudio({
               return (
                 <div
                   key={msg.id}
-                  ref={(el) => {
-                    if (el) msgRowRefs.current.set(msg.id, el);
-                    else msgRowRefs.current.delete(msg.id);
-                  }}
+                  data-chat-message={msg.id}
+                  data-located={msg.id === scroll.targetId || undefined}
+                  tabIndex={-1}
                   className={`ms-msg-row ${msg.role === 'user' ? 'is-user' : ''}`}
                 >
                   <div className="ms-msg-meta">
@@ -1189,154 +1098,10 @@ export function ChatStudio({
                       {msg.role === 'user' ? '你' : '小果冻'}
                     </strong>
                     <span>{formatRelativeTime(msg.createdAt)}</span>
-                    <span className="ms-msg-actions">
-                      <button
-                        type="button"
-                        aria-label="复制此条消息"
-                        onClick={async () => {
-                          const ok = await copyText(msg.content);
-                          if (ok) {
-                            setCopiedMsgId(msg.id);
-                            orbPlay('affirm');
-                            window.setTimeout(() => setCopiedMsgId((cur) => (cur === msg.id ? '' : cur)), 1600);
-                          } else {
-                            notify({ tone: 'warning', title: '复制失败，请手动选中消息文本复制' });
-                          }
-                        }}
-                      >
-                        {copiedMsgId === msg.id ? <Check size={12} /> : <Copy size={12} />}
-                        {copiedMsgId === msg.id ? '已复制' : '复制'}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="引用此条消息到输入框"
-                        onClick={() => {
-                          const quote = msg.content.replace(/\s+/g, ' ').trim().slice(0, 140);
-                          setInput((prev) => `> ${quote}${msg.content.length > 140 ? '…' : ''}\n\n${prev}`);
-                          orbPlay('think');
-                          composerRef.current?.focus();
-                        }}
-                      >
-                        <Quote size={12} /> 引用
-                      </button>
-                      {msg.role === 'user' && (
-                        <button
-                          type="button"
-                          aria-label="编辑并重发此条消息"
-                          onClick={() => {
-                            setEditingMsgId(msg.id);
-                            setEditingDraft(msg.content);
-                          }}
-                        >
-                          <Pencil size={12} /> 编辑
-                        </button>
-                      )}
-                      {msg.role === 'assistant' && (
-                        <button
-                          type="button"
-                          aria-label="导出此条回复为 Markdown"
-                          onClick={() =>
-                            downloadMarkdownFile(
-                              `${project.title}-回复-${msg.id.slice(0, 6)}.md`,
-                              `# ${project.title} · 小果冻回复\n\n${msg.content.trim()}\n`,
-                              '已导出该条回复为 Markdown',
-                            )
-                          }
-                        >
-                          <Download size={12} /> 导出 MD
-                        </button>
-                      )}
-                    </span>
-                    {msg.role === 'user' && (
-                      <button
-                        type="button"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--brand)' }}
-                        onClick={() => handleForkBranch(msg.content)}
-                      >
-                        <GitBranch size={12} /> 分叉对比
-                      </button>
-                    )}
-                    {msg.role === 'assistant' && msg.content.trim().length > 12 && (
-                      <button
-                        type="button"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--brand)' }}
-                        onClick={() => {
-                          const plain = msg.content.replace(/```[\s\S]*?```/g, '').replace(/[#*_>`]/g, '').trim();
-                          setStudioHandoff({ projectId: project.id, target: 'speech', prompt: plain.slice(0, 3000) });
-                          navigate({ page: 'studio', projectId: project.id, studio: 'speech' });
-                        }}
-                      >
-                        <Mic size={12} /> 转配音台
-                      </button>
-                    )}
-                    {linkedTask && linkedTask.state === 'failed' && (
-                      <button
-                        type="button"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--danger)' }}
-                        onClick={() => api.retryTask(project.id, linkedTask.id).then(onRefresh)}
-                      >
-                        <RefreshCw size={12} /> 重试
-                      </button>
-                    )}
+                    {msg.role === 'assistant' && linkedTask && <CreditReceipt taskId={linkedTask.id} state={linkedTask.state} />}
                   </div>
                   <div className="ms-msg-bubble">
-                    {msg.role === 'user' && editingMsgId === msg.id ? (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 'min(420px, 72vw)' }}>
-                        <textarea
-                          className="ms-textarea"
-                          rows={3}
-                          autoFocus
-                          value={editingDraft}
-                          onChange={(e) => setEditingDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                              e.preventDefault();
-                              void handleSubmitInlineEdit();
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              setEditingMsgId(null);
-                              setEditingDraft('');
-                            }
-                          }}
-                          aria-label="编辑用户消息"
-                          style={{ minBlockSize: 72, fontSize: '0.88rem' }}
-                        />
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                          <span className="ms-hint" style={{ fontSize: '0.73rem' }}>
-                            Ctrl+Enter 保存并重发 · Esc 取消
-                          </span>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => {
-                                setEditingMsgId(null);
-                                setEditingDraft('');
-                              }}
-                            >
-                              取消
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="primary"
-                              disabled={!editingDraft.trim() || sending}
-                              onClick={() => void handleSubmitInlineEdit()}
-                            >
-                              <Send size={12} /> 保存并重发
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <MarkdownView
-                        content={msg.content}
-                        onOpenArtifact={(a) => setArtifact(a)}
-                        onSendToCode={handleSendCodeToIde}
-                      />
-                    )}
+                    <MarkdownView content={msg.content} onOpenArtifact={setArtifact} onSendToCode={handleSendCodeToIde} />
                     {msg.assetIds?.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
                         {msg.assetIds.map((aid) => {
@@ -1366,7 +1131,7 @@ export function ChatStudio({
                                   variant="ghost"
                                   onClick={() => {
                                     setStudioHandoff({ projectId: project.id, target: 'image', assetId: asset.id });
-                                    navigate({ page: 'studio', projectId: project.id, studio: 'image' });
+                                    navigate(studioPath(project.id, 'image'));
                                   }}
                                 >
                                   <ImageIcon size={12} /> 暗房精修
@@ -1381,7 +1146,7 @@ export function ChatStudio({
                                         tone: 'success',
                                         title: '已贴入灵感白板',
                                         actionLabel: '前往白板',
-                                        onAction: () => navigate({ page: 'studio', projectId: project.id, studio: 'canvas' }),
+                                        onAction: () => navigate(studioPath(project.id, 'canvas')),
                                       });
                                     } catch (err) {
                                       notify({ tone: 'error', title: '贴入白板失败', description: (err as Error).message });
@@ -1425,7 +1190,7 @@ export function ChatStudio({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  onClick={() => navigate({ page: 'studio', projectId: project.id, studio: 'speech' })}
+                                  onClick={() => navigate(studioPath(project.id, 'speech'))}
                                 >
                                   <Mic size={12} /> 去配音台
                                 </Button>
@@ -1497,12 +1262,36 @@ export function ChatStudio({
                         <span className="ms-hint" style={{ fontSize: '0.78rem' }}>
                           {linkedTask?.state === 'stopped' ? '生成已手动停止，已保留以上内容' : '生成曾意外中断，可接着当前内容继续'}
                         </span>
-                        <Button size="sm" variant="primary" disabled={sending} onClick={handleContinueGeneration}>
+                        <Button size="sm" variant="primary" disabled={sending} onClick={() => setRepeat({ action: '继续生成' })}>
                           <Play size={12} /> 继续生成
                         </Button>
                       </div>
                     )}
                   </div>
+                  <ChatMessageTools
+                    project={project} message={msg} task={linkedTask} original={prompts.get(msg.id)}
+                    onRepeat={setRepeat} busy={sending || Boolean(runningTask)}
+                    onQuote={(text) => {
+                      setQuote(text);
+                      orbPlay('think');
+                      window.requestAnimationFrame(() => composerRef.current?.focus());
+                    }}
+                  >
+                    {msg.role === 'user' && (
+                      <button type="button" onClick={() => handleForkBranch(msg.content)}>
+                        <GitBranch size={14} /> 分叉对比
+                      </button>
+                    )}
+                    {msg.role === 'assistant' && (
+                      <button type="button" aria-label="导出此条回复为 Markdown" onClick={() => downloadMarkdownFile(
+                        `${project.title}-回复-${msg.id.slice(0, 6)}.md`,
+                        `# ${project.title} · 小果冻回复\n\n${msg.content.trim()}\n`,
+                        '已导出该条回复为 Markdown',
+                      )}>
+                        <Download size={14} /> 导出 MD
+                      </button>
+                    )}
+                  </ChatMessageTools>
                 </div>
               );
             })
@@ -1514,7 +1303,9 @@ export function ChatStudio({
               mode={mode}
               elapsedSec={elapsedSec}
               onStop={() => {
-                if (runningTask) api.stopTask(project.id, runningTask.id).then(onRefresh);
+                if (runningTask) void api.stopTask(project.id, runningTask.id).then(onRefresh).catch((error) => {
+                  notify({ tone: 'error', title: '停止失败', description: error.message });
+                });
               }}
               onOpenModelSettings={openModelSettings}
               onOpenArtifact={(a) => setArtifact(a)}
@@ -1549,9 +1340,10 @@ export function ChatStudio({
                   >
                     <AlertTriangle size={15} />{' '}
                     {latestFailedTask.state === 'stopped'
-                      ? '已停止生成（可从当前断点继续输出）'
-                      : '本次回复未能完成（预占积分已自动退回）'}
+                      ? '已停止生成'
+                      : latestFailedTask.state === 'uncertain' ? '任务结果待核对' : '本次回复未能完成'}
                   </span>
+                  <CreditReceipt taskId={latestFailedTask.id} state={latestFailedTask.state} />
                   <button
                     type="button"
                     aria-label="忽略此错误提示"
@@ -1608,20 +1400,19 @@ export function ChatStudio({
                       : '模型服务暂时不可用或未填写 API 密钥。')}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  <Button size="sm" variant="primary" disabled={sending} onClick={handleContinueGeneration}>
-                    <Play size={13} /> 继续生成
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={async () => {
-                      setDismissedTaskId(null);
-                      await api.retryTask(project.id, latestFailedTask.id);
-                      await Promise.all([onRefresh(), refreshTasks()]);
-                    }}
-                  >
-                    <RefreshCw size={13} /> 重新尝试
-                  </Button>
+                  {preservedPartialForFailed && (
+                    <Button size="sm" variant="primary" onClick={() => setRepeat({ action: '继续生成' })}>
+                      <Play size={13} /> 继续生成
+                    </Button>
+                  )}
+                  {['failed', 'stopped'].includes(latestFailedTask.state) && (
+                    <Button size="sm" variant="secondary" onClick={() => setRepeat({
+                      action: '重新尝试', task: latestFailedTask,
+                      original: convMessages.find((m) => m.role === 'user' && m.taskId === latestFailedTask.id),
+                    })}>
+                      <RefreshCw size={13} /> 重新尝试
+                    </Button>
+                  )}
                   <Button size="sm" variant="ghost" onClick={openModelSettings}>
                     <Settings size={13} /> 检查模型接口配置
                   </Button>
@@ -1631,32 +1422,13 @@ export function ChatStudio({
           )}
         </div>
 
-        {showJumpBottom && (
-          <div style={{ position: 'relative', height: 0, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
-            <button
-              type="button"
-              className="ms-btn ms-btn-secondary ms-btn-sm"
-              style={{
-                position: 'absolute',
-                bottom: 10,
-                pointerEvents: 'auto',
-                boxShadow: 'var(--shadow-sm)',
-                borderRadius: 99,
-              }}
-              onClick={() => {
-                stickToBottomRef.current = true;
-                setShowJumpBottom(false);
-                scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-              }}
-            >
-              回到最新消息 ↓
-            </button>
-          </div>
-        )}
+        {scroll.jumpButton}
+        {repeatModal}
 
         {/* Floating Frosted Glass Composer */}
         <form className="ms-chat-composer" onSubmit={handleSend}>
           <div className="ms-chat-composer-shell">
+            {quotePreview}
             {showSlash && (
               <div className="ms-card" style={{ padding: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {SLASH_PROMPTS.map((sp) => (
@@ -1746,7 +1518,7 @@ export function ChatStudio({
                   handleSend();
                 }
               }}
-              placeholder="输入想法，支持直接粘贴截图或键入 / 选用模板…（Enter 发送，Shift+Enter 换行）"
+              placeholder="发消息给小果冻…"
               aria-label="输入对话内容"
             />
             <div className="ms-chat-composer-bar">
@@ -1775,12 +1547,9 @@ export function ChatStudio({
                   style={{ width: 'auto', minBlockSize: 32, padding: '4px 28px 4px 12px', fontSize: '0.82rem', borderRadius: 999 }}
                   aria-label="选择任务执行模式"
                   value={mode}
-                  onChange={(e) => setMode(e.target.value as 'auto' | 'chat' | 'code' | 'image')}
+                  onChange={(e) => setMode(e.target.value as ChatMode)}
                 >
-                  <option value="auto">智能调度 (~3 积分)</option>
-                  <option value="chat">纯对话 (~2 积分)</option>
-                  <option value="code">网页编程 (~8 积分)</option>
-                  <option value="image">生成图片 (~15 积分)</option>
+                  {Object.entries(chatModes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setCraftOpen(true)}>
                   <Wand2 size={14} /> 灵感增幅
@@ -1790,9 +1559,12 @@ export function ChatStudio({
                 </span>
               </div>
 
-              <Button type="submit" variant="primary" disabled={!input.trim() || sending} style={{ borderRadius: 999, paddingInline: 18 }}>
-                <Send size={15} /> {sending ? '发送中…' : '发送'}
-              </Button>
+              <div className="chat-price">
+                <CreditQuote kind={mode} />
+                <Button type="submit" variant="primary" disabled={!canSend} style={{ borderRadius: 999, paddingInline: 18 }}>
+                  <Send size={15} /> {sending ? '发送中…' : '发送'}
+                </Button>
+              </div>
             </div>
           </div>
           <AiContentNotice />

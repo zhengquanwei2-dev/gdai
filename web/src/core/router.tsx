@@ -2,10 +2,11 @@ import React, { createContext, use, useCallback, useEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import type { StudioKind } from './types';
 import { ConfirmModal } from '../ui/Modal';
+import { syncPageMetadata } from './pageMetadata';
 
 export type AppRoute =
   | { page: 'home' }
-  | { page: 'discover' }
+  | { page: 'discover'; caseId?: string }
   | { page: 'produce'; projectId?: string }
   | { page: 'auth' }
   | { page: 'policy'; document: 'terms' | 'privacy' | 'ai-disclaimer' }
@@ -54,7 +55,14 @@ export function parseLocation(pathname: string, hash: string): AppRoute {
   if (!segs.length || segs[0] === 'index.html') return { page: 'home' };
 
   switch (segs[0]) {
-    case 'discover': return {page:'discover'};
+    case 'discover': {
+      if (!segs[1]) return { page: 'discover' };
+      try {
+        return { page: 'discover', caseId: decodeURIComponent(segs[1]) };
+      } catch {
+        return { page: 'discover' };
+      }
+    }
     case 'produce': return {page:'produce', projectId:segs[1]};
     case 'terms':
       return { page: 'policy', document: 'terms' };
@@ -114,7 +122,10 @@ export function parseLocation(pathname: string, hash: string): AppRoute {
 }
 
 export function routeToPath(route: AppRoute): string {
-  if(route.page==='discover') return BASE_PREFIX+'/discover';
+  if (route.page === 'discover') {
+    const suffix = route.caseId ? `/${encodeURIComponent(route.caseId)}` : '';
+    return `${BASE_PREFIX}/discover${suffix}`;
+  }
   if(route.page==='produce') return BASE_PREFIX+'/produce'+(route.projectId?'/'+encodeURIComponent(route.projectId):'');
   let rel = '/';
   switch (route.page) {
@@ -170,7 +181,7 @@ export function routePageTitle(route: AppRoute): string {
   const suffix = '果冻AI';
   switch (route.page) {
     case 'home':
-      return `工作台 · ${suffix}`;
+      return `果冻 AI · 图文、海报、配音与网页创作`;
     case 'auth':
       return `账号登录 · ${suffix}`;
     case 'policy':
@@ -250,9 +261,11 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const performNavigate = useCallback((to: AppRoute | string, opts?: { replace?: boolean }) => {
+    const professionalStudio = typeof to !== 'string' && to.page === 'studio' &&
+      new URLSearchParams(window.location.search).get('view') === 'studio';
     const nextPath = typeof to === 'string'
       ? (to.startsWith('/v2') || to.startsWith('http') ? to : `${BASE_PREFIX}${to.startsWith('/') ? to : '/' + to}`)
-      : routeToPath(to);
+      : routeToPath(to) + (professionalStudio ? '?view=studio' : '');
     if (opts?.replace) {
       window.history.replaceState(null, '', nextPath);
     } else {
@@ -272,8 +285,8 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
       document.documentElement.classList.contains('is-mobile-app') || window.innerWidth <= 820;
 
     const focusMain = () => {
+      window.scrollTo(0, 0);
       if (isMobileShell) {
-        window.scrollTo(0, 0);
         document.documentElement.scrollTop = 0;
         document.body.scrollTop = 0;
         return;
@@ -335,9 +348,11 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const canonical = routeToPath(route);
     const currentBase = window.location.pathname;
+    if (/\/(register|signup)\/?$/.test(currentBase)) return;
     if (canonical && currentBase !== canonical && !currentBase.startsWith('/v2/assets')) {
       const qs = window.location.search || '';
-      window.history.replaceState(null, '', `${canonical}${qs}`);
+      const fragment = window.location.hash.startsWith('#/') ? '' : window.location.hash;
+      window.history.replaceState(null, '', `${canonical}${qs}${fragment}`);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -382,7 +397,7 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.title = routePageTitle(route);
+    syncPageMetadata(stripBase(window.location.pathname), routePageTitle(route));
   }, [route]);
 
   const value = useMemo(() => ({ route, navigate, goBack, registerGuard }), [route, navigate, goBack, registerGuard]);

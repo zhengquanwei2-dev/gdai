@@ -5,9 +5,11 @@ import {
   markOrbUserActivity,
   orbPlay,
   orbWhisper,
+  resetOrbActivity,
   setAutonomousMood,
 } from './orbBridge';
-import { getOrbPrefs } from './orbPrefs';
+import { EXPRESSION_SECONDS, getOrbPrefs, subscribeOrbPrefs } from './orbPrefs';
+import { isOrbPaused, isOrbReduced } from './orbMotion';
 import type { OrbActionId } from './orbTypes';
 
 export type OrbSceneKind =
@@ -51,31 +53,18 @@ const SCENE_AUTONOMOUS_POOLS: Record<OrbSceneKind, OrbActionId[]> = {
   download: ['upload', 'celebrate', 'cool', 'wink', 'magic'],
 };
 
-const RESTLESS_POOL: OrbActionId[] = ['curious', 'sneeze', 'shy', 'magic', 'music'];
+const EXPRESSIONS: OrbActionId[] = ['wink', 'love', 'curious', 'cool', 'shy', 'laugh', 'smug', 'observe'];
+const MOVEMENTS: OrbActionId[] = ['bounce', 'bow', 'sneeze', 'smug-bounce', 'music', 'magic', 'sparkle'];
 
 let currentScene: OrbSceneKind = 'home';
 let subscriberCount = 0;
 let tickTimer: number | null = null;
 let wakeBowTimer: number | null = null;
-let lastAutonomousAt = 0;
+let lastExpressionAt = 0;
+let lastMovementAt = 0;
+let detachPrefs: (() => void) | undefined;
 let lastPointerMoveAt = 0;
 const recentHistory: OrbActionId[] = [];
-
-function isReducedMotion(): boolean {
-  if (typeof window === 'undefined') return true;
-  if (document.documentElement.dataset.motion === 'reduced') return true;
-  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-}
-
-function isUserTyping(): boolean {
-  if (typeof document === 'undefined') return false;
-  const el = document.activeElement;
-  if (!(el instanceof HTMLElement)) return false;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (el.isContentEditable) return true;
-  return Boolean(el.closest('.cm-editor'));
-}
 
 function pickFreshAction(pool: OrbActionId[]): OrbActionId {
   const candidates = pool.filter((a) => !recentHistory.includes(a));
@@ -96,84 +85,66 @@ function runAutonomousTick(): void {
   tickTimer = null;
   if (subscriberCount <= 0) return;
 
-  const activityLevel = getOrbPrefs().activity;
-  if (
-    typeof document === 'undefined' ||
-    document.visibilityState === 'hidden' ||
-    isReducedMotion() ||
-    activityLevel === 'quiet' ||
-    isOrbHardBusy() ||
-    isUserTyping()
-  ) {
-    scheduleNextTick(6000);
+  const { expressionFrequency, actionFrequency } = getOrbPrefs();
+  if (expressionFrequency === 'off' && actionFrequency === 'off') return;
+  if (isOrbPaused() || isOrbReduced() || isOrbHardBusy()) {
+    markOrbUserActivity();
+    scheduleNextTick(2000);
     return;
   }
 
   const now = Date.now();
-  const idleMs = now - getLastOrbActivityAt();
-  const sinceLastAuto = now - lastAutonomousAt;
-  const mood = getAutonomousMood();
-  const isCalm = activityLevel === 'calm';
-  const stage1Start = isCalm ? 26_000 : 11_000;
-  const stage1Gap = isCalm ? 26_000 : 11_500;
-  const stage2Start = isCalm ? 65_000 : 36_000;
-  const stage3Start = isCalm ? 120_000 : 88_000;
-
-  // Stage 3: gentle sleep until user returns
-  if (idleMs >= stage3Start) {
-    if (mood !== 'sleep') {
+  const lastInput = getLastOrbActivityAt();
+  const expressionGap = EXPRESSION_SECONDS[expressionFrequency] * 1000;
+  const movementGap = EXPRESSION_SECONDS[actionFrequency] * 2000;
+  const expressionDue = Math.max(lastExpressionAt, lastInput) + expressionGap;
+  const movementDue = Math.max(lastMovementAt, lastInput) + movementGap;
+  const next = Math.min(expressionDue, movementDue);
+  if (now < next) {
+    scheduleNextTick(next - now);
+    return;
+  }
+  const pool = SCENE_AUTONOMOUS_POOLS[currentScene];
+  if (movementDue <= expressionDue) {
+    const movements = pool.filter(action => !EXPRESSIONS.includes(action));
+    lastMovementAt = now;
+    orbPlay(pickFreshAction([...movements, ...MOVEMENTS]), { fromDirector: true });
+  } else {
+    const idleMs = now - lastInput;
+    lastExpressionAt = now;
+    if (idleMs >= expressionGap * 6) {
       setAutonomousMood('sleep');
-      lastAutonomousAt = now;
       orbPlay('sleep', { fromDirector: true });
-    }
-    scheduleNextTick(10_000);
-    return;
-  }
-
-  // Stage 2: gentle bored / shape-wait / ponder
-  if (idleMs >= stage2Start) {
-    if (sinceLastAuto >= (isCalm ? 24_000 : 16_000)) {
-      const action = mood !== 'bored' ? 'bored' : pickFreshAction(RESTLESS_POOL);
+    } else if (idleMs >= expressionGap * 3 && getAutonomousMood() !== 'bored') {
       setAutonomousMood('bored');
-      lastAutonomousAt = now;
-      orbPlay(action, { fromDirector: true });
+      orbPlay('bored', { fromDirector: true });
+    } else {
+      const expressions = pool.filter(action => EXPRESSIONS.includes(action));
+      orbPlay(pickFreshAction([...expressions, ...EXPRESSIONS]), { fromDirector: true });
     }
-    scheduleNextTick((isCalm ? 26_000 : 18_000) + Math.floor(Math.random() * 6000));
-    return;
   }
-
-  // Stage 1: lively contextual micro-expressions
-  if (idleMs >= stage1Start && sinceLastAuto >= stage1Gap) {
-    const pool = SCENE_AUTONOMOUS_POOLS[currentScene] || SCENE_AUTONOMOUS_POOLS.home;
-    const action = pickFreshAction(pool);
-    setAutonomousMood('normal');
-    lastAutonomousAt = now;
-    orbPlay(action, { fromDirector: true });
-    scheduleNextTick((isCalm ? 26_000 : 13_000) + Math.floor(Math.random() * 7000));
-    return;
-  }
-
-  scheduleNextTick(4500);
+  scheduleNextTick(2800);
 }
 
 function handleUserReturn(): void {
   const prevMood = getAutonomousMood();
   markOrbUserActivity();
-  if (isOrbHardBusy() || isReducedMotion()) return;
+  if (isOrbHardBusy() || isOrbReduced() || isOrbPaused()) return;
+  if (getOrbPrefs().expressionFrequency === 'off') return;
 
   if (prevMood === 'sleep') {
     setAutonomousMood('normal');
-    lastAutonomousAt = Date.now();
     orbPlay('surprise', { fromDirector: true });
     orbWhisper('刚打了个盹，随时开工', 2200);
     if (wakeBowTimer !== null) window.clearTimeout(wakeBowTimer);
     wakeBowTimer = window.setTimeout(() => {
       wakeBowTimer = null;
-      if (!isOrbHardBusy()) orbPlay('bow', { fromDirector: true });
+      if (!isOrbHardBusy() && !isOrbReduced() && !isOrbPaused() && getOrbPrefs().actionFrequency !== 'off') {
+        orbPlay('bow', { fromDirector: true });
+      }
     }, 1150);
   } else if (prevMood === 'bored') {
     setAutonomousMood('normal');
-    lastAutonomousAt = Date.now();
     orbPlay('wink', { fromDirector: true });
   }
 }
@@ -192,15 +163,13 @@ const onPointerMove = () => {
 const onVisChange = () => {
   if (document.visibilityState === 'visible' && subscriberCount > 0) {
     markOrbUserActivity();
-    if (getAutonomousMood() === 'sleep') {
-      setAutonomousMood('normal');
-      orbPlay('bow', { fromDirector: true });
-    }
-    scheduleNextTick(12_000);
+    setAutonomousMood('normal');
+    scheduleNextTick(0);
   }
 };
 
 export function setOrbScene(scene: OrbSceneKind): void {
+  if (scene !== currentScene) resetOrbActivity();
   currentScene = scene;
   setAutonomousMood('normal');
   markOrbUserActivity();
@@ -210,12 +179,17 @@ export function attachOrbDirector(): () => void {
   subscriberCount += 1;
   if (subscriberCount === 1 && typeof window !== 'undefined') {
     markOrbUserActivity();
-    lastAutonomousAt = Date.now() - 4000;
+    detachPrefs = subscribeOrbPrefs(() => {
+      markOrbUserActivity();
+      setAutonomousMood('normal');
+      scheduleNextTick(0);
+    });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('keydown', onKeyDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('visibilitychange', onVisChange);
-    scheduleNextTick(12_000);
+    document.addEventListener('focusout', markOrbUserActivity);
+    scheduleNextTick(0);
   }
 
   return () => {
@@ -233,6 +207,8 @@ export function attachOrbDirector(): () => void {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('visibilitychange', onVisChange);
+      document.removeEventListener('focusout', markOrbUserActivity);
+      detachPrefs?.();
     }
   };
 }

@@ -12,6 +12,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import { CreditReceipt } from '../core/billing';
 import type { StudioKind, TaskItem } from '../core/types';
 import { Badge, Button } from '../ui/Primitives';
 
@@ -52,7 +53,37 @@ export function isTaskActive(state?: string): boolean {
 }
 
 export function isTaskFailedState(state?: string): boolean {
-  return state === 'failed' || state === 'stopped' || state === 'uncertain' || state === 'interrupted';
+  return state === 'failed' || state === 'stopped' || state === 'uncertain' || state === 'interrupted' || state === 'missing';
+}
+
+export function taskStatusLabel(task: { state: string; stopping?: boolean; phase?: string }) {
+  if (isTaskActive(task.state) && (task.stopping || task.phase === 'stopping')) return '正在停止…';
+  switch (task.state) {
+    case 'queued': return '排队中';
+    case 'running': return '执行中';
+    case 'done': return '已完成';
+    case 'stopped': return '已停止';
+    case 'uncertain': return '待核对结果';
+    case 'interrupted': return '执行中断';
+    case 'missing': return '任务暂不可用';
+    case 'failed': return '执行失败';
+    default: return '正在同步';
+  }
+}
+
+export function taskProgressPercent(progress: TaskItem['progress']) {
+  if (!progress) return undefined;
+  const { percent, completedNodes, totalNodes, current, total } = progress;
+  let value = percent;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    if (typeof completedNodes === 'number' && totalNodes && totalNodes > 0) {
+      value = (completedNodes / totalNodes) * 100;
+    } else if (typeof current === 'number' && total && total > 0) {
+      value = (current / total) * 100;
+    }
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(0, Math.min(100, Math.round(value)));
 }
 
 function formatStepClock(iso?: string): string {
@@ -102,36 +133,36 @@ export function StudioTaskMonitor({
   const active = isTaskActive(task.state);
   const done = task.state === 'done';
   const failed = isTaskFailedState(task.state);
-  const uncertain = task.state === 'uncertain';
+  const uncertain = task.state === 'uncertain' || task.state === 'missing';
   const elapsed = useElapsedSeconds(active, task.createdAt);
   const [stepsExpanded, setStepsExpanded] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    setStepsExpanded(false);
+    setActionError('');
+  }, [task.id]);
+
+  async function runAction(action: (id: string) => void | Promise<void>) {
+    if (pending) return;
+    setPending(true);
+    setActionError('');
+    try {
+      await action(task.id);
+    } catch (err) {
+      setActionError((err as Error).message || '操作失败，请稍后重试');
+    } finally {
+      setPending(false);
+    }
+  }
 
   const steps = Array.isArray(task.steps) ? task.steps : [];
   const visibleSteps = stepsExpanded ? steps : steps.slice(-3);
-  const pct =
-    typeof task.progress?.percent === 'number' && Number.isFinite(task.progress.percent)
-      ? Math.max(0, Math.min(100, Math.round(task.progress.percent)))
-      : typeof task.progress?.completedNodes === 'number' &&
-          typeof task.progress?.totalNodes === 'number' &&
-          task.progress.totalNodes > 0
-        ? Math.max(0, Math.min(100, Math.round((task.progress.completedNodes / task.progress.totalNodes) * 100)))
-        : undefined;
+  const pct = taskProgressPercent(task.progress);
 
   const statusTone = done ? 'success' : failed ? (uncertain ? 'warning' : 'danger') : 'brand';
-  const statusText =
-    task.state === 'queued'
-      ? '排队中'
-      : task.state === 'running'
-        ? task.stopping
-          ? '正在停止…'
-          : '执行中'
-        : task.state === 'done'
-          ? '已完成并同步'
-          : task.state === 'stopped'
-            ? '已手动停止'
-            : task.state === 'uncertain'
-              ? '待核对结果'
-              : '执行失败';
+  const statusText = taskStatusLabel(task);
 
   return (
     <div
@@ -151,22 +182,12 @@ export function StudioTaskMonitor({
             )}
             {studioLabel} · {statusText}
           </Badge>
-          <span
-            style={{
-              fontSize: '0.84rem',
-              fontWeight: 600,
-              color: 'var(--ink-primary)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            title={task.message}
-          >
-            {task.message || (active ? '正在连接算力与调度模型…' : '')}
+          <span className="ms-studio-task-message" title={task.message}>
+            {(active && task.progress?.label) || task.message}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+        <div className="ms-studio-task-actions">
           {active && (
             <span
               className="ms-hint"
@@ -179,7 +200,7 @@ export function StudioTaskMonitor({
               }}
             >
               <Clock size={12} aria-hidden="true" />
-              {pct !== undefined ? `${pct}% · ` : ''}
+              {pct !== undefined ? `${task.progress?.estimated ? '约 ' : ''}${pct}% · ` : ''}
               {elapsed}s
             </span>
           )}
@@ -195,7 +216,7 @@ export function StudioTaskMonitor({
             </Button>
           )}
           {active && onStop && (
-            <Button size="sm" variant="danger" disabled={task.stopping} onClick={() => onStop(task.id)}>
+            <Button size="sm" variant="danger" disabled={task.stopping || pending} onClick={() => runAction(onStop)}>
               <Square size={12} /> {task.stopping ? '停止中…' : '停止'}
             </Button>
           )}
@@ -205,8 +226,8 @@ export function StudioTaskMonitor({
             </Button>
           )}
           {failed && onRetry && !uncertain && (
-            <Button size="sm" variant="secondary" onClick={() => onRetry(task.id)}>
-              <RefreshCw size={13} /> 重新尝试
+            <Button size="sm" variant="secondary" disabled={pending} onClick={() => runAction(onRetry)}>
+              <RefreshCw size={13} /> {pending ? '提交中…' : '重新尝试'}
             </Button>
           )}
           {failed && onOpenSettings && (
@@ -231,16 +252,13 @@ export function StudioTaskMonitor({
         />
       )}
 
-      {failed && (
-        <div className="ms-hint" style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
-          {uncertain
-            ? '任务中断时可能已向上游提交请求，系统未自动重发以防重复扣费；请先检查项目资产或上游记录。'
-            : '本次未完成任务的预占积分已自动全额退回，您的提示词与参数均已保留。'}
-        </div>
-      )}
+      {actionError && <div role="alert" className="ms-hint">{actionError}</div>}
+      {task.state === 'uncertain' && <div className="ms-hint">请求可能已送达。请先核对项目资产与积分明细，以免重复扣费。</div>}
+      {task.state === 'missing' && <div className="ms-hint">请刷新项目，核对结果和积分明细。</div>}
+      {(failed || done) && <CreditReceipt taskId={task.id} state={task.state} />}
 
       {!compact && visibleSteps.length > 0 && (active || stepsExpanded) && (
-        <div className="ms-step-timeline" aria-label="任务执行步骤时间线">
+        <div className="ms-step-timeline" role="group" aria-label="任务执行步骤时间线">
           {visibleSteps.map((s, idx) => {
             const isLast = idx === visibleSteps.length - 1;
             return (
@@ -266,33 +284,43 @@ export function StudioBackgroundRail({
   onJump,
   onStop,
 }: {
-  tasks: Array<{ id: string; studio: StudioKind; message: string; createdAt?: string; isSpeech?: boolean }>;
+  tasks: Array<{ id: string; studio: StudioKind; message: string; createdAt?: string; isSpeech?: boolean; stopping?: boolean }>;
   onJump: (studio: StudioKind) => void;
-  onStop: (id: string, isSpeech?: boolean) => void;
+  onStop: (id: string, isSpeech?: boolean) => void | Promise<void>;
 }) {
-  const first = tasks[0];
+  const [selected, setSelected] = useState('');
+  const [pending, setPending] = useState(false);
+  const first = tasks.find((t) => t.id === selected) || tasks[0];
   const elapsed = useElapsedSeconds(Boolean(first), first?.createdAt);
   if (!first) return null;
 
   return (
     <div className="ms-studio-bg-rail" role="status" aria-live="polite">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: '1 1 220px' }}>
+      <div className="ms-studio-bg-summary">
         <span className="ms-tab-live-dot" aria-hidden="true" />
-        <strong style={{ flexShrink: 0 }}>
-          后台运行中（{tasks.length} 项）
-        </strong>
-        <span style={{ color: 'var(--ink-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {STUDIO_LABELS[first.studio]}：{first.message || '正在处理…'}
-        </span>
+        {tasks.length > 1 ? (
+          <select className="ms-select" aria-label={`查看后台任务，共 ${tasks.length} 项`} value={first.id} onChange={(e) => setSelected(e.target.value)}>
+            {tasks.map((t, i) => <option key={t.id} value={t.id}>{i + 1}/{tasks.length} · {STUDIO_LABELS[t.studio]} · {t.message}</option>)}
+          </select>
+        ) : (
+          <span className="ms-studio-task-message" title={first.message}>后台 · {STUDIO_LABELS[first.studio]} · {first.message}</span>
+        )}
         <span className="ms-hint" style={{ fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
           {elapsed}s
         </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-        <Button size="sm" variant="primary" onClick={() => onJump(first.studio)}>
-          前往{STUDIO_LABELS[first.studio]}查看 <ArrowRight size={13} />
+        <Button size="sm" variant="primary" aria-label={`前往${STUDIO_LABELS[first.studio]}查看`} onClick={() => onJump(first.studio)}>
+          查看 <ArrowRight size={13} />
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => onStop(first.id, first.isSpeech)}>
+        <Button size="sm" variant="ghost" disabled={pending || first.stopping} onClick={async () => {
+          setPending(true);
+          try {
+            await onStop(first.id, first.isSpeech);
+          } finally {
+            setPending(false);
+          }
+        }}>
           <Square size={12} /> 停止
         </Button>
       </div>

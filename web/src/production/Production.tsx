@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -8,18 +8,34 @@ import {
   History,
   ImagePlus,
   Link2,
+  Play,
+  Pause,
   Sparkles,
   Wand2,
 } from 'lucide-react';
 import { api, request } from '../core/api';
 import { useRouter } from '../core/router';
-import { useAuth, useCapabilities, useProjects } from '../core/store';
+import { copyText } from '../core/clipboard';
+import { shareLicenseLabels } from '../ui/ProjectShareDialog';
+import { useAudioControl, useAuth, useBilling, useCapabilities, useProjects } from '../core/store';
+import { CreditQuote, CreditReceipt, useCreditQuote } from '../core/billing';
+import { playChime } from '../core/sound';
+import type { StudioKind } from '../core/types';
+import { SpeechTimeline } from '../studios/speech/SpeechTimeline';
+import { DeliverySubmission } from '../ui/SubmissionDialog';
+import { ReuseFeedback } from '../showcase/ReuseFeedback';
+import { loadShowcaseMedia } from '../showcase/media';
+import { migrateGuestDraft } from './quickDraft';
+import { startRefinement } from './refinement';
+import { scenes } from './scenes';
+import { running, useProductionJobs, type Job } from './useProductionJobs';
 import {
   basic,
   extractFacts,
   filled,
   oldFacts,
   revise,
+  restoreBrief,
   reuse,
   formats,
   imagePath,
@@ -33,12 +49,11 @@ import {
   type Brief,
   type Ratio,
 } from './art';
-import { trackShowcase, getShowcaseCase, showcaseCases, showcaseCategories } from '../showcase/catalog';
-import teaPhoto from '../showcase/guyu-campaign.webp';
-import openingPhoto from '../showcase/opening.webp';
+import { trackShowcase, getShowcaseCase, showcaseCases } from '../showcase/catalog';
 import './production.css';
 
-type Brand = Pick<Brief, 'brand' | 'color' | 'tone' | 'avoid' | 'logo' | 'audience'> & {
+type Style = Pick<Brief, 'color' | 'tone' | 'font' | 'voiceId'>;
+type Brand = Style & Pick<Brief, 'brand' | 'avoid' | 'logo' | 'audience'> & {
   id: string;
   version: number;
 };
@@ -50,25 +65,16 @@ type Version = {
   outputs: Record<string, Result>;
   stale: string[];
   failed: string[];
+  refined?: string;
 };
-type Job = {
-  taskId: string;
-  role: string;
-  state: string;
-  message: string;
-  text: string;
-  assetId?: string;
-  revision: number;
-  matchesScript?: boolean;
-};
+type HistoryItem = Pick<Version, 'revision' | 'createdAt' | 'refined'>;
 type Library = {
   brands: Brand[];
+  style?: Style | null;
   projects: { id: string; title: string; revision: number }[];
-  costs: Record<string, number>;
 };
 type Rights = { canEdit: boolean; canSpend: boolean; dependencies: Record<string, (keyof Brief)[]> };
-type Run = Version &
-  Rights & { adopted: boolean; history: Pick<Version, 'revision' | 'createdAt'>[]; jobs: Job[] };
+type Run = Version & Rights & { adopted: boolean; history: HistoryItem[]; jobs: Job[] };
 const roles: Record<string, string> = {
   strategy: '策划建议',
   copy: '写主文案',
@@ -82,7 +88,11 @@ const roles: Record<string, string> = {
 const endpoint = (id: string) => '/api/production/' + id;
 const post = <T,>(url: string, body: unknown) => request<T>(url, { method: 'POST', body });
 const ratios = Object.keys(formats) as Ratio[];
-const running = (j: Job) => ['running', 'queued'].includes(j.state);
+const mode = (role: string) => {
+  if (role === 'voice') return 'speech';
+  return role === 'image' || role === 'code' ? role : 'chat';
+};
+type SaveOptions = { restore?: number; voice?: string; srt?: string };
 function cached(key: string) {
   try {
     return JSON.parse(sessionStorage.getItem(key) || 'null');
@@ -92,7 +102,7 @@ function cached(key: string) {
 }
 function initial(key: string): Brief {
   const seed = cached(key);
-  return seed?.brief || init(seed || {});
+  return seed?.brief ? restoreBrief(seed.brief) : init(seed || {});
 }
 function FilePreview({ url, name, html }: { url: string; name: string; html: boolean }) {
   const [content, setContent] = useState<string>();
@@ -112,7 +122,17 @@ function FilePreview({ url, name, html }: { url: string; name: string; html: boo
   }, [url]);
   if (error) return <p>文件暂时无法读取，请重新打开预览。</p>;
   if (content === undefined) return <p>正在读取文件…</p>;
-  return html ? <iframe title={name} sandbox="allow-scripts" srcDoc={content} /> : <p>{content}</p>;
+  return html ? <iframe title={name} sandbox="allow-scripts" data-case-audio="true" srcDoc={content} /> : <p>{content}</p>;
+}
+function VoicePlayer({ src, title }: { src: string; title: string }) {
+  const { playTrack, track, playing, togglePlay } = useAudioControl();
+  const active = track?.src === src;
+  return (
+    <button onClick={() => active ? togglePlay() : playTrack({ id: src, src, title })}>
+      {active && playing ? <Pause size={15} /> : <Play size={15} />}
+      {active && playing ? '暂停配音' : '试听配音'}
+    </button>
+  );
 }
 function RoleResult({
   job,
@@ -120,15 +140,16 @@ function RoleResult({
   apply,
   stop,
   retry,
+  openCode,
 }: {
   job: Job;
   pid: string;
   apply: () => void;
   stop: () => void;
   retry: () => void;
+  openCode: () => void;
 }) {
   const url = job.assetId ? imagePath(pid, job.assetId) : '';
-  const { navigate } = useRouter();
   return (
     <div className="pr-job">
       <div className="pr-row">
@@ -137,17 +158,20 @@ function RoleResult({
         </strong>
         <small>{job.message}</small>
       </div>
+      <small><CreditReceipt taskId={job.taskId} state={job.state} /></small>
       {running(job) ? (
         <button onClick={stop}>停止任务</button>
+      ) : job.state === 'uncertain' ? (
+        <p>任务结果待核对，请先查看积分账单和工坊记录。</p>
       ) : job.state !== 'done' ? (
         <button onClick={retry}>重新确认费用并重试</button>
       ) : (
         <>
-          {job.role === 'voice' && url && <audio controls src={url} />}
+          {job.role === 'voice' && url && <VoicePlayer src={url} title={`第 ${job.revision} 版配音`} />}
           {job.role === 'image' && url && <img alt="AI 主图" src={url} />}
           {job.text && <p className="pr-result">{job.text}</p>}
           {job.role === 'code' ? (
-            <button onClick={() => navigate({ page: 'studio', projectId: pid, studio: 'code' })}>
+            <button onClick={openCode}>
               打开网页工坊
             </button>
           ) : (
@@ -165,11 +189,12 @@ export default function Production({ projectId }: { projectId?: string }) {
   const { user } = useAuth();
   const { navigate } = useRouter();
   const { refreshProjects } = useProjects();
+  const { refreshBilling } = useBilling();
   const { capabilitiesHealth } = useCapabilities();
   const seedKey = 'gdai:production' + (projectId ? ':' + projectId : '');
   const scratchKey = 'gdai:work:' + user?.id + ':' + (projectId || 'new');
   const [brief, setBrief] = useState<Brief>(() => initial(seedKey));
-  const [library, setLibrary] = useState<Library>({ brands: [], projects: [], costs: {} });
+  const [library, setLibrary] = useState<Library>({ brands: [], projects: [] });
   const [adopted, setAdopted] = useState(false);
   const [version, setVersion] = useState<Version>();
   const [{ canEdit, canSpend, dependencies }, setRights] = useState<Rights>({
@@ -179,29 +204,35 @@ export default function Production({ projectId }: { projectId?: string }) {
   });
   const [confirmedFacts, setConfirmedFacts] = useState(false);
   const [shares, setShares] = useState<Awaited<ReturnType<typeof api.listProjectShares>>['shares']>([]);
-  const [history, setHistory] = useState<Pick<Version, 'revision' | 'createdAt'>[]>([]);
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [ratio, setRatio] = useState<Ratio>('feed');
   const [showPage, setShowPage] = useState(false);
   const [brandKey, setBrandKey] = useState('');
   const [busy, setBusy] = useState('正在读取创作单…');
+  const [bootError, setBootError] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [dirty, setDirty] = useState(false);
   const [link, setLink] = useState('');
   const [passcode, setPasscode] = useState('');
+  const [license, setLicense] = useState<keyof typeof shareLicenseLabels>('assets');
   const [hero, setHero] = useState<HTMLImageElement>();
+  const [media, setMedia] = useState<Awaited<ReturnType<typeof loadShowcaseMedia>>>();
+  const mediaRequest = useRef<ReturnType<typeof loadShowcaseMedia> | null>(null);
   const [logo, setLogo] = useState<HTMLImageElement>();
   const [files, setFiles] = useState<{ id: string; name: string; mime: string }[]>([]);
   const [role, setRole] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
+  const { jobs, setJobs, submitJob, stopJob, syncJobs, reconnecting } = useProductionJobs(projectId || '', online);
+  const quote = useCreditQuote(mode(role));
+  const confirmation = useRef<HTMLDivElement>(null);
+  const lastSave = useRef<{ key: string; id: string } | null>(null);
   const [authorizedHero, setAuthorizedHero] = useState('');
   const [previewDelivery, setPreviewDelivery] = useState(false);
   const reuseId = useRef(crypto.randomUUID());
   const pid = useRef(projectId || '');
   const createId = useRef(crypto.randomUUID());
-  const requestIds = useRef(new Map<string, string>());
   const canvas = useRef<HTMLCanvasElement>(null);
   const delivery = useRef<HTMLElement>(null);
   const versionNumber = version?.revision || 0;
@@ -210,13 +241,13 @@ export default function Production({ projectId }: { projectId?: string }) {
   const failed = version?.failed || [];
   const retryable = failed.filter((key) => key !== 'srt' || (!dirty && selectable.includes('voice')));
   const caseItem = getShowcaseCase(brief.templateId);
-  const heroUrl = brief.hero
-    ? imagePath(pid.current, brief.hero)
-    : brief.templateId === 'guyu-tea'
-      ? teaPhoto
-      : brief.templateId === 'opening-invite'
-        ? openingPhoto
-        : '';
+  const scene = scenes[brief.scene] || scenes.campaign;
+  const targets = brief.targets || scene.targets;
+  const heroUrl = brief.hero ? imagePath(pid.current, brief.hero) : caseItem?.cover || '';
+  const pagePreview = useMemo(
+    () => showPage ? pageSource(filled(brief), hero, media) : '',
+    [showPage, brief, hero, media],
+  );
   const update = (patch: Partial<Brief>) => {
     if (!canEdit) return;
     if ('hero' in patch) setAuthorizedHero('');
@@ -226,6 +257,7 @@ export default function Production({ projectId }: { projectId?: string }) {
     setConfirmedFacts(false);
     setLink('');
     setRole('');
+    setError('');
     setMessage('');
   };
   const impact =
@@ -234,23 +266,49 @@ export default function Production({ projectId }: { projectId?: string }) {
           (key) =>
             dependencies[key]?.some((field) => version.brief[field] !== brief[field]) ||
             (key === 'page' &&
-              brief.templateId === 'opening-invite' &&
+              (brief.templateId === 'opening-invite' || brief.scene === 'story') &&
               version.brief.script !== brief.script),
         )
       : [];
   const conflicts = version && dirty ? oldFacts(version.brief, brief) : [];
+  function chooseScene(key: string) {
+    if (brief.scene === key) return;
+    const preset = scenes[key];
+    const patch: Partial<Brief> = {
+      scene: key, kind: preset.kind, templateId: '', targets: [...preset.targets],
+      authored: brief.authored || [],
+    };
+    if (!brief.authored?.includes('action')) patch.action = preset.action;
+    if (!brief.authored?.includes('items') && caseItem) patch.items = '';
+    if (!brief.authored?.includes('copy') && brief.copy === caseItem?.description) patch.copy = '';
+    if (!brief.authored?.includes('script') && brief.script === caseItem?.copy.join('\n')) patch.script = '';
+    if (brief.color === scene.color && !library.style) patch.color = preset.color;
+    if (key === 'game') {
+      const sample = showcaseCases.find((item) => item.kind === 'game');
+      if (sample) {
+        patch.templateId = sample.id;
+        if (!brief.authored?.includes('items')) patch.items = sample.copy.join('\n');
+        if (!brief.authored?.includes('action')) patch.action = sample.action;
+      }
+    }
+    update(patch);
+    setShowPage(['game', 'site'].includes(key));
+  }
   function chooseTemplate(id: string) {
     const sample = getShowcaseCase(id);
     if (!sample) {
-      update({ templateId: '', items: '', action: '查看详情' });
+      update({ templateId: '', items: brief.authored?.includes('items') ? brief.items : '',
+        action: brief.authored?.includes('action') ? brief.action : scene.action, authored: brief.authored || [] });
       return;
     }
     const seed = init({ ...sample.seed, items: [...sample.copy] });
-    const patch: Partial<Brief> = { templateId: id, items: seed.items, action: seed.action, kind: seed.kind };
+    const patch: Partial<Brief> = { templateId: id, kind: seed.kind, authored: brief.authored || [] };
+    if (!brief.authored?.includes('items')) patch.items = seed.items;
+    if (!brief.authored?.includes('action')) patch.action = seed.action;
     if (!brief.title || brief.title === caseItem?.title) patch.title = seed.title;
-    if (!brief.copy || brief.copy === caseItem?.description) patch.copy = seed.copy;
+    if (!brief.authored?.includes('copy') && (!brief.copy || brief.copy === caseItem?.description)) patch.copy = seed.copy;
     if (!brief.script && sample.kind === 'audio') patch.script = seed.script;
-    if (!brief.brand) patch.color = seed.color;
+    if (!brief.brand && !library.style && brief.color === scene.color) patch.color = seed.color;
     update(patch);
     setShowPage(true);
   }
@@ -265,19 +323,33 @@ export default function Production({ projectId }: { projectId?: string }) {
   }
   const setCurrent = (v: Version) => {
     setAdopted(false);
+    setRole('');
+    setConfirmedFacts(false);
     setAuthorizedHero('');
     setPreviewDelivery(false);
-    setVersion(v);
-    setBrief(v.brief);
+    const normalized = restoreBrief(v.brief);
+    setVersion({ ...v, brief: normalized });
+    setBrief(normalized);
     setDirty(false);
     setLink('');
     setSelected(Object.keys(v.outputs).filter((k) => !v.stale.includes(k)));
-    sessionStorage.removeItem(scratchKey);
-    sessionStorage.removeItem(seedKey);
+    try {
+      sessionStorage.removeItem(scratchKey);
+      sessionStorage.removeItem(seedKey);
+    } catch { /* The saved version is already on the server. */ }
   };
   useEffect(() => {
     let live = true;
     async function boot() {
+      if (!projectId && user) {
+        const imported = await migrateGuestDraft(user.id);
+        if (!live) return;
+        if (imported) {
+          void refreshProjects().catch(() => {});
+          navigate(`/produce/${imported}?delivery=1`, { replace: true });
+          return;
+        }
+      }
       const [lib, doc, project] = await Promise.all([
         request<Library>('/api/production'),
         projectId ? request<Run>(endpoint(projectId)) : undefined,
@@ -287,6 +359,8 @@ export default function Production({ projectId }: { projectId?: string }) {
       setLibrary(lib);
       const local = cached(scratchKey);
       const seed = cached(seedKey);
+      if (!doc?.revision && !seed?.brief && !seed?.templateId && lib.style)
+        setBrief((b) => ({ ...b, ...lib.style }));
       if (project) setFiles(project.assets);
       if (!project && getShowcaseCase(seed?.templateId)) trackShowcase(seed.templateId, 'continue');
       if (doc) {
@@ -301,6 +375,11 @@ export default function Production({ projectId }: { projectId?: string }) {
         setAdopted(doc.adopted);
         setJobs(doc.jobs);
         setHistory(doc.history);
+        const revision = new URLSearchParams(location.search).get('delivery');
+        if (revision === String(doc.revision)) {
+          setMessage(doc.refined ? `已将${names[doc.refined]}加入第 ${doc.revision} 版交付清单。` : '已保存创作单和成品。');
+          requestAnimationFrame(() => delivery.current?.scrollIntoView({ block: 'start' }));
+        }
       } else if (project && !seed) setBrief((b) => ({ ...b, title: project.title }));
       else if (project && seed?.attachments) {
         const img = project.assets.find(
@@ -309,15 +388,19 @@ export default function Production({ projectId }: { projectId?: string }) {
         if (img) setBrief((b) => ({ ...b, hero: img.id }));
       }
       if (local && doc?.canEdit !== false && !seed && local.revision === (doc?.revision || 0)) {
-        setBrief(local.brief);
+        setBrief(restoreBrief(local.brief));
         setDirty(true);
         setMessage('已恢复本页未保存的编辑。');
         if (!projectId && local.pid) pid.current = local.pid;
+        if (!projectId && local.createId) createId.current = local.createId;
       }
+      const loaded = local && !seed && local.revision === (doc?.revision || 0) ? local.brief : doc?.brief;
+      const stored = loaded ? restoreBrief(loaded) : initial(seedKey);
+      setShowPage(Boolean(stored.templateId) || ['game', 'site'].includes(stored.scene));
     }
     boot()
       .catch((e) => {
-        if (live) setError(e.message);
+        if (live) setBootError(e.message || '暂时无法载入创作单。');
       })
       .finally(() => {
         if (live) setBusy('');
@@ -340,30 +423,27 @@ export default function Production({ projectId }: { projectId?: string }) {
     try {
       sessionStorage.setItem(
         scratchKey,
-        JSON.stringify({ revision: versionNumber, brief, pid: pid.current }),
+        JSON.stringify({ revision: versionNumber, brief, pid: pid.current, createId: createId.current }),
       );
       sessionStorage.removeItem(seedKey);
     } catch {
       setError('浏览器空间不足，请保存创作单。');
     }
-  }, [dirty, brief]);
+  }, [dirty, brief, versionNumber, scratchKey, seedKey]);
   useEffect(() => {
-    if (!jobs.some(running) || !online || busy) return;
-    let live = true;
-    const timer = setInterval(() => {
-      request<Job[]>(endpoint(pid.current) + '/jobs')
-        .then((list) => {
-          if (live) setJobs(list);
-        })
-        .catch(() => {
-          if (live) setMessage('正在重新连接任务，已提交的工作会保留。');
-        });
-    }, 3000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [jobs, busy, online]);
+    setMedia(undefined);
+    mediaRequest.current = null;
+    if (!caseItem) return;
+    const controller = new AbortController();
+    const loading = loadShowcaseMedia(caseItem, controller.signal);
+    mediaRequest.current = loading;
+    void loading.then((value) => {
+      if (!controller.signal.aborted) setMedia(value);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('模板素材暂时无法载入，请重新选择模板或刷新。');
+    });
+    return () => controller.abort();
+  }, [caseItem]);
   useEffect(() => {
     let live = true;
     setHero(undefined);
@@ -399,6 +479,7 @@ export default function Production({ projectId }: { projectId?: string }) {
     try {
       await fn();
     } catch (e) {
+      playChime('error');
       setError((e as Error).message || '暂时无法完成，请再试一次。');
     } finally {
       setBusy('');
@@ -427,7 +508,7 @@ export default function Production({ projectId }: { projectId?: string }) {
     }
     const requestId = reuseId.current;
     const target = await api.createProject({
-      title: next.title || '新一期活动',
+      title: next.title || '新作品',
       category: '全套出品',
       requestId,
     });
@@ -446,23 +527,29 @@ export default function Production({ projectId }: { projectId?: string }) {
       (w) =>
         w && [brief.title, brief.copy, brief.social, brief.script, brief.items].some((t) => t.includes(w)),
     );
-  async function save(keys: string[] = [], option?: { restore?: number; voice?: string }) {
+  async function save(keys: string[] = [], option?: SaveOptions) {
     if (!option?.restore && conflicts.length && !confirmedFacts)
       throw Error('文案里还有旧信息，请核对后再保存。');
     if (!option?.restore && !brief.title.trim()) throw Error('请先写下作品标题。');
     if (keys.length && flaggedWords.length)
       throw Error('请先处理禁用词「' + flaggedWords.join('、') + '」。');
     const id = await ensureProject();
-    const next = keys.length ? filled(brief) : brief;
+    const next = keys.some((key) => basic.includes(key)) ? filled(brief) : brief;
     const outputs: Record<string, boolean | string> = {};
     const missed: string[] = [];
+    // A user can submit immediately after choosing a template, before the preview has decoded its images.
+    const visuals = keys.some((key) => key in formats || key === 'page')
+      ? Promise.all([heroUrl && !hero ? loadImg(heroUrl) : hero, brief.logo && !logo ? loadImg(brief.logo) : logo])
+      : null;
     async function render(key: string) {
-      if (key in formats || key === 'page') {
-        if ((heroUrl && !hero) || (brief.logo && !logo)) throw Error('图片尚未载入，请稍后再试。');
-        if (key === 'page') outputs.page = pageSource(next, hero);
-        else {
+      if (visuals && (key in formats || key === 'page')) {
+        const [picture, mark] = await visuals;
+        if (key === 'page') {
+          const assets = media || (await mediaRequest.current);
+          outputs.page = pageSource(next, picture, assets || undefined);
+        } else {
           const sheet = document.createElement('canvas');
-          paint(sheet, next, key as Ratio, hero, logo);
+          paint(sheet, next, key as Ratio, picture, mark);
           const png = sheet.toDataURL('image/png');
           if (!png.startsWith('data:image/png;base64,') || png.length > 8 * 1024 * 1024 + 22)
             throw Error('无法导出海报，请换用较小的主图。');
@@ -470,7 +557,7 @@ export default function Production({ projectId }: { projectId?: string }) {
         }
       } else if (key === 'voice' && option?.voice) outputs.voice = option.voice;
       else if (key === 'srt')
-        outputs.srt = await subtitle(
+        outputs.srt = option?.srt ?? await subtitle(
           option?.voice ? imagePath(id, option.voice) : urlFor('voice'),
           next.script,
         );
@@ -488,15 +575,20 @@ export default function Production({ projectId }: { projectId?: string }) {
     }
     if (missed.length && !Object.keys(outputs).length)
       throw Error(missed.map((k) => names[k]).join('、') + '生成失败，请检查素材后重试。');
+    const key = JSON.stringify([id, versionNumber, next, keys, missed, option]);
+    if (lastSave.current?.key !== key) lastSave.current = { key, id: crypto.randomUUID() };
     const v = await post<Version>(endpoint(id), {
       brief: next,
       outputs,
       failed: missed,
       restore: option?.restore,
       expected: versionNumber,
-      requestId: crypto.randomUUID(),
+      requestId: lastSave.current.id,
     });
+    lastSave.current = null;
     setCurrent(v);
+    if (jobs.length) syncJobs();
+    playChime(keys.length ? 'complete' : 'create');
     setHistory((list) => [{ revision: v.revision, createdAt: v.createdAt }, ...list].slice(0, 60));
     setMessage(
       '已保存第 ' + v.revision + ' 版' + (missed.length ? `，还有 ${missed.length} 项待补做。` : ''),
@@ -508,6 +600,16 @@ export default function Production({ projectId }: { projectId?: string }) {
     }
     if (keys.length)
       setTimeout(() => delivery.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100);
+  }
+  async function saveSubtitles(srt: string) {
+    if (dirty || busy || !online) throw Error('请先保存创作单，联网后再更新字幕。');
+    setBusy('正在保存字幕…');
+    setError('');
+    try {
+      await save(['srt'], { srt });
+    } finally {
+      setBusy('');
+    }
   }
   async function upload(file: File, asLogo: boolean) {
     const src = URL.createObjectURL(file);
@@ -526,9 +628,11 @@ export default function Production({ projectId }: { projectId?: string }) {
   }
   const brand = library.brands.find((item) => item.id === brandKey);
   async function saveBrand(remove = false) {
-    const { brand: name, color, tone, avoid, logo, audience } = brief;
+    const { brand: name, color, tone, avoid, logo, audience, font, voiceId } = brief;
     const saved = await post<Brand>('/api/production/brands', {
       brand: name,
+      font,
+      voiceId,
       color,
       tone,
       avoid,
@@ -543,8 +647,20 @@ export default function Production({ projectId }: { projectId?: string }) {
     setBrandKey(remove ? '' : saved.id);
     setMessage(remove ? '已移除品牌' : '已保存品牌，下次可直接套用。');
   }
-  const mode = (r: string) => (r === 'voice' ? 'speech' : ['image', 'code'].includes(r) ? r : 'chat');
-  const cost = (r: string) => library.costs[mode(r)];
+  async function saveStyle(remove = false) {
+    const { color, tone, font, voiceId } = brief;
+    const style = await post<Style | null>('/api/production/style', { remove, color, tone, font, voiceId });
+    setLibrary((previous) => ({ ...previous, style }));
+    setMessage(style ? '已保存默认配色、字体、语气和声音。' : '已清除默认风格。');
+  }
+  function refine(studio: StudioKind) {
+    if (!version || dirty) {
+      setError('请先保存创作单，再进入工坊精修。');
+      return;
+    }
+    const image = brief.hero || (selectable.includes('image') ? version.outputs.image.id : undefined);
+    navigate(startRefinement(pid.current, versionNumber, studio, version.brief, image));
+  }
   const ready = (r: string) =>
     ({
       chat: capabilitiesHealth?.chatReady,
@@ -552,29 +668,34 @@ export default function Production({ projectId }: { projectId?: string }) {
       code: capabilitiesHealth?.codingReady,
       speech: capabilitiesHealth?.speechReady,
     })[mode(r)];
+  function selectRole(key: string) {
+    if (dirty || !versionNumber) return setError('请先保存创作单。');
+    if (!ready(key)) return setError('此项 AI 能力暂不可用，请稍后再试。');
+    if (key === 'voice' && !brief.script.trim()) return setError('请先填写口播稿并保存。');
+    if (jobs.some((job) => job.role === key && running(job))) return setError('此项任务正在处理。');
+    setError('');
+    setMessage('');
+    setRole(key);
+    void refreshBilling();
+    requestAnimationFrame(() => confirmation.current?.scrollIntoView({ block: 'nearest' }));
+  }
   async function submitRole() {
-    const key = versionNumber + ':' + role;
-    const requestId = requestIds.current.get(key) || crypto.randomUUID();
-    requestIds.current.set(key, requestId);
-    const list = await post<Job[]>(endpoint(pid.current) + '/jobs', {
-      requestId,
-      role,
-      cost: cost(role),
-      expected: versionNumber,
-    });
-    requestIds.current.delete(key);
-    setJobs(list);
+    if (quote.total === null || quote.insufficient || quote.dailyExceeded) throw Error('请核对积分和今日额度。');
     setRole('');
+    await submitJob(role, versionNumber, quote.total);
+    playChime('create');
     setMessage('已提交，可离开本页，回来后查看进度。');
   }
   function apply(job: Job) {
     if (job.role === 'voice') {
+      if (!job.assetId) return setError('配音文件暂时不可用，请同步任务后重试。');
       if (dirty || (job.revision !== versionNumber && !job.matchesScript)) {
         setError('请在原稿对应的版本加入配音，或使用当前口播稿重新合成。');
         return;
       }
       void work('正在匹配字幕…', () => save(['voice', 'srt'], { voice: job.assetId }));
-    } else if (job.role === 'image' && job.assetId) {
+    } else if (job.role === 'image') {
+      if (!job.assetId) return setError('主图文件暂时不可用，请同步任务后重试。');
       update({ hero: job.assetId });
       setShowPage(false);
     } else if (job.text) update({ [job.role]: job.text.slice(0, 4000) });
@@ -583,15 +704,17 @@ export default function Production({ projectId }: { projectId?: string }) {
     const result = await api.createProjectShare(pid.current, {
       title: version!.brief.title,
       scope: 'delivery',
+      license,
       assetIds: available.map((k) => version!.outputs[k].id),
       expiresInDays: 7,
-      passcode: passcode || undefined,
+      passcode: passcode.trim() || undefined,
     });
-    setLink(location.origin + (result.share.url || '/share/' + result.share.slug));
+    setLink(new URL(result.share.url || '/share/' + result.share.slug, location.origin).href);
+    playChime('delivery');
     setShares((list) => [result.share, ...list]);
   }
   const field = (
-    key: Exclude<keyof Brief, 'attachments'>,
+    key: Exclude<keyof Brief, 'attachments' | 'authored' | 'targets'>,
     label: string,
     max = 60,
     placeholder = '',
@@ -613,7 +736,7 @@ export default function Production({ projectId }: { projectId?: string }) {
     );
   };
   const runButton = (label: ReactNode, keys: string[], className = '') => (
-    <button className={className} onClick={() => work('正在排版…', () => save(keys))}>
+    <button className={className} disabled={!keys.length || !online} onClick={() => work('正在排版…', () => save(keys))}>
       {label}
     </button>
   );
@@ -649,7 +772,7 @@ export default function Production({ projectId }: { projectId?: string }) {
             <p>
               {caseItem
                 ? '正在改编「' + caseItem.title + '」'
-                : '核对一次信息，排出四种海报、一份网页和三份文案。'}
+                : `按${scene.label}场景创作，已选 ${targets.length} 项成品。`}
             </p>
           </div>
           <select
@@ -668,13 +791,19 @@ export default function Production({ projectId }: { projectId?: string }) {
             ))}
           </select>
         </div>
+        {bootError && (
+          <div className="pr-note bad pr-row" role="alert">
+            {bootError}
+            <button onClick={() => location.reload()}>重新载入</button>
+          </div>
+        )}
         {(busy || error || message || !online) && (
           <div className={'pr-note' + (error ? ' bad' : '')} role="status">
             {!online ? '网络已断开，编辑暂存在当前标签页。' : busy || error || message}
           </div>
         )}
-        {!busy && !canEdit && <div className="pr-note">当前为只读，可查看和下载已完成的作品。</div>}
-        <fieldset disabled={!!busy || !canEdit} className="pr-layout">
+        {!busy && !bootError && !canEdit && <div className="pr-note">当前为只读，可查看和下载已完成的作品。</div>}
+        <fieldset disabled={!!busy || !!bootError || !canEdit} className="pr-layout">
           <div className="pr-column">
             <section>
               <div className="pr-row">
@@ -688,17 +817,9 @@ export default function Production({ projectId }: { projectId?: string }) {
                 </small>
               </div>
               <div className="pr-options">
-                {showcaseCategories.map((c) => (
-                  <button
-                    key={c.id}
-                    aria-pressed={brief.kind === c.id}
-                    onClick={() => {
-                      if (c.id !== brief.kind) {
-                        chooseTemplate(showcaseCases.find((sample) => sample.kind === c.id)!.id);
-                      }
-                    }}
-                  >
-                    {c.label}
+                {Object.entries(scenes).map(([key, preset]) => (
+                  <button key={key} aria-pressed={brief.scene === key} onClick={() => chooseScene(key)}>
+                    {preset.label}
                   </button>
                 ))}
               </div>
@@ -709,7 +830,7 @@ export default function Production({ projectId }: { projectId?: string }) {
                   value={brief.templateId}
                   onChange={(e) => chooseTemplate(e.target.value)}
                 >
-                  <option value="">基础活动页</option>
+                  <option value="">基础网页</option>
                   {showcaseCases
                     .filter((s) => s.kind === brief.kind)
                     .map((s) => (
@@ -719,7 +840,7 @@ export default function Production({ projectId }: { projectId?: string }) {
                     ))}
                 </select>
               </label>
-              {field('title', '作品标题', 100, '例如，松林露天放映会')}
+              {field('title', '作品标题', 100, '例如，' + scene.example)}
               {field('prompt', '创作要求（仅作内部参考）', 4000, '给谁看，想让他们记住什么？', 2)}
               {brief.prompt && Object.keys(extractFacts(brief.prompt)).length > 0 && (
                 <button
@@ -734,6 +855,8 @@ export default function Production({ projectId }: { projectId?: string }) {
               <div className="pr-pair">
                 {field('brand', '品牌', 60, '品牌或作者')}
                 {field('audience', '目标人群', 120, '例如，周末出游的家庭')}
+                {field('person', '人物', 80, '作者、主角或嘉宾')}
+                {field('place', '地点', 100, '城市或活动地址')}
                 {field('price', '价格', 60, '可留空')}
                 {field('date', '日期', 80, '可留空')}
               </div>
@@ -749,7 +872,9 @@ export default function Production({ projectId }: { projectId?: string }) {
                       update({
                         brand: b.brand,
                         tone: b.tone,
-                        color: b.color,
+                        color: b.color || brief.color,
+                        font: b.font || brief.font,
+                        voiceId: b.voiceId ?? brief.voiceId,
                         logo: b.logo,
                         avoid: b.avoid,
                         audience: b.audience,
@@ -763,7 +888,27 @@ export default function Production({ projectId }: { projectId?: string }) {
                     </option>
                   ))}
                 </select>
-                {field('tone', '语气', 100)}
+                <div className="pr-pair">
+                  {field('tone', '语气', 100)}
+                  <label className="pr-field">
+                    字体
+                    <select aria-label="字体" value={brief.font} onChange={(e) => update({ font: e.target.value })}>
+                      <option value="sans">黑体</option>
+                      <option value="serif">宋体</option>
+                      <option value="kai">楷体</option>
+                    </select>
+                  </label>
+                </div>
+                {field('voiceId', '声音编号', 200, '留空使用默认声音')}
+                <div className="pr-row">
+                  <button onClick={() => work('正在保存风格…', () => saveStyle())}>设为默认风格</button>
+                  {library.style && (
+                    <>
+                      <button onClick={() => update(library.style!)}>套用默认风格</button>
+                      <button onClick={() => work('正在清除风格…', () => saveStyle(true))}>清除默认风格</button>
+                    </>
+                  )}
+                </div>
                 {field('avoid', '禁用词', 300, '用逗号分隔')}
                 <div className="pr-row">
                   {fileInput(true)}
@@ -784,12 +929,13 @@ export default function Production({ projectId }: { projectId?: string }) {
                   <button
                     onClick={() =>
                       work('正在复制…', async () => {
-                        await navigator.clipboard.writeText(
-                          [brief.brand, brief.title, brief.date, brief.price, brief.copy]
+                        const copied = await copyText(
+                          [brief.brand, brief.title, brief.person, brief.place, brief.date, brief.price, brief.copy]
                             .filter(Boolean)
                             .join('\n'),
                         );
-                        setMessage('已复制主文案和活动信息。');
+                        if (!copied) throw Error('无法访问剪贴板，请手动复制。');
+                        setMessage('已复制主文案和作品信息。');
                       })
                     }
                   >
@@ -798,9 +944,8 @@ export default function Production({ projectId }: { projectId?: string }) {
                 )}
                 {field('social', '社交平台', 4000, '朋友圈、小红书和短视频', 3)}
                 {field('script', '口播稿', 4000, '使用 AI 配音前可逐字修改', 3)}
-                {field('voiceId', '声音编号', 200, '留空使用默认声音')}
                 {field('action', '行动引导', 80)}
-                {caseItem && field('items', '互动选项（每行一项）', 1200, '', 3)}
+                {field('items', caseItem ? '互动选项（每行一项）' : '网页详情（每行一项）', 1200, '', 3)}
               </details>
               {impact.length > 0 && (
                 <div className="pr-confirm">
@@ -822,21 +967,41 @@ export default function Production({ projectId }: { projectId?: string }) {
               {flaggedWords.length > 0 && (
                 <p className="pr-warning">请检查禁用词 {flaggedWords.join('、')}</p>
               )}
+              <details>
+                <summary>选择要生成的成品（{targets.length} / {basic.length}）</summary>
+                <div className="pr-options">
+                  {basic.map((key) => (
+                    <button
+                      key={key}
+                      aria-pressed={targets.includes(key)}
+                      onClick={() => update({
+                        targets: targets.includes(key) ? targets.filter((item) => item !== key) : [...targets, key],
+                      })}
+                    >
+                      {names[key]}
+                    </button>
+                  ))}
+                </div>
+                <div className="pr-row">
+                  <button onClick={() => update({ targets: [...scene.targets] })}>恢复场景推荐</button>
+                  <button onClick={() => update({ targets: [...basic] })}>全选</button>
+                </div>
+              </details>
               <div className="pr-row">
-                <button onClick={() => work('正在保存…', () => save())}>
+                <button disabled={!online} onClick={() => work('正在保存…', () => save())}>
                   <FileText size={16} />
                   保存创作单
                 </button>
                 {runButton(
                   <>
                     <Wand2 size={17} />
-                    生成整套作品
+                    {targets.length === basic.length ? '生成整套作品' : '生成所选作品'}
                   </>,
-                  basic,
+                  targets,
                   'primary',
                 )}
               </div>
-              <small>免费生成 8 个文件。保留已填的文案，空白处使用基础模板。</small>
+              <small>{targets.length ? `免费生成 ${targets.length} 个文件，空白文案使用场景模板。` : '请至少选择一项成品。'}</small>
             </section>
             {!canSpend && canEdit && (
               <section>可编辑和免费排版。请项目所有者确认 AI 费用或创建对外分享。</section>
@@ -861,10 +1026,11 @@ export default function Production({ projectId }: { projectId?: string }) {
                         !versionNumber ||
                         dirty ||
                         !ready(key) ||
-                        !cost(key) ||
+                        !online ||
+                        jobs.some((job) => job.role === key && running(job)) ||
                         (key === 'voice' && !brief.script)
                       }
-                      onClick={() => setRole(key)}
+                      onClick={() => selectRole(key)}
                     >
                       {title}
                       <small>
@@ -872,13 +1038,13 @@ export default function Production({ projectId }: { projectId?: string }) {
                           ? '暂不可用'
                           : key === 'voice' && !brief.script
                             ? '先写口播稿'
-                            : cost(key) + ' 积分'}
+                            : <CreditQuote kind={mode(key)} compact />}
                       </small>
                     </button>
                   ))}
                 </div>
                 {role && (
-                  <div className="pr-confirm">
+                  <div className="pr-confirm" ref={confirmation}>
                     <strong>
                       {roles[role]} · 第 {versionNumber} 版
                     </strong>
@@ -888,18 +1054,27 @@ export default function Production({ projectId }: { projectId?: string }) {
                         : role === 'voice'
                           ? '按当前口播稿直接朗读。'
                           : '结果先供预览，采用后再更新作品。'}
-                      提交时预占 {cost(role)} 积分，失败后自动退回。
                     </p>
+                    <p><CreditQuote kind={mode(role)} /> · 按本次报价预占积分，结算见任务账单。</p>
                     <div className="pr-row">
                       <button onClick={() => setRole('')}>取消</button>
                       <button
                         className="primary"
-                        disabled={dirty || !ready(role)}
+                        disabled={dirty || !online || !ready(role) || quote.total === null || quote.insufficient ||
+                          quote.dailyExceeded || jobs.some((job) => job.role === role && running(job))}
                         onClick={() => work('正在提交…', submitRole)}
                       >
-                        确认使用 {cost(role)} 积分
+                        {quote.total === null ? '等待报价' : `确认使用 ${quote.total} 积分`}
                       </button>
                     </div>
+                  </div>
+                )}
+                {!!versionNumber && (
+                  <div className="pr-row">
+                    <small role="status">
+                      {reconnecting ? '任务同步延迟，正在重新连接…' : `创作任务 · ${jobs.length} 项`}
+                    </small>
+                    <button disabled={!online} onClick={syncJobs}>同步任务</button>
                   </div>
                 )}
                 {jobs.map((j) => (
@@ -908,15 +1083,9 @@ export default function Production({ projectId }: { projectId?: string }) {
                     job={j}
                     pid={pid.current}
                     apply={() => apply(j)}
-                    stop={() =>
-                      work('正在停止…', async () =>
-                        setJobs(await post<Job[]>(endpoint(pid.current) + '/stop', { taskId: j.taskId })),
-                      )
-                    }
-                    retry={() => {
-                      if (dirty) setError('请先保存创作单。');
-                      else setRole(j.role);
-                    }}
+                    stop={() => work('正在停止…', () => stopJob(j.taskId))}
+                    retry={() => selectRole(j.role)}
+                    openCode={() => refine('code')}
                   />
                 ))}
               </section>
@@ -924,11 +1093,13 @@ export default function Production({ projectId }: { projectId?: string }) {
             {!!versionNumber && (
               <section>
                 <h2>继续精修</h2>
+                <small>{dirty ? '先保存本次修改，再去工坊精修。' : `带着第 ${versionNumber} 版创作单进入工坊，回传结果会生成新版本。`}</small>
                 <div className="pr-options">
                   {(['chat', 'image', 'canvas', 'speech', 'code', 'workflow'] as const).map((studio, i) => (
                     <button
                       key={studio}
-                      onClick={() => navigate({ page: 'studio', studio, projectId: pid.current })}
+                      disabled={dirty || !online}
+                      onClick={() => refine(studio)}
                     >
                       {['对话', '生图', '画布', '配音', '网页', '工作流'][i]}
                     </button>
@@ -970,26 +1141,15 @@ export default function Production({ projectId }: { projectId?: string }) {
               </div>
               <div className="pr-art">
                 {showPage ? (
-                  <iframe title="网页预览" sandbox="allow-scripts" srcDoc={pageSource(filled(brief), hero)} />
+                  <iframe title="网页预览" sandbox="allow-scripts" data-case-audio="true" srcDoc={pagePreview} />
                 ) : (
                   <canvas ref={canvas} aria-label={names[ratio] + '预览'} />
                 )}
               </div>
               <div className="pr-row">
                 {fileInput(false)}
-                {hero && (
-                  <button
-                    onClick={() =>
-                      update({
-                        hero: '',
-                        templateId: ['guyu-tea', 'opening-invite'].includes(brief.templateId)
-                          ? ''
-                          : brief.templateId,
-                      })
-                    }
-                  >
-                    移除主图
-                  </button>
+                {brief.hero && (
+                  <button onClick={() => update({ hero: '' })}>移除主图</button>
                 )}
                 <small>{showPage ? '可独立打开的 HTML 网页' : formats[ratio].join(' × ') + ' 像素'}</small>
               </div>
@@ -1079,6 +1239,10 @@ export default function Production({ projectId }: { projectId?: string }) {
                       <small>{stale ? '待更新' : a.name}</small>
                       {basic.includes(k) ? (
                         runButton('单独更新', [k])
+                      ) : stale && k === 'image' ? (
+                        <button onClick={() => refine('image')}>重新精修</button>
+                      ) : stale && k === 'srt' && selectable.includes('voice') ? (
+                        runButton('更新字幕', ['srt'])
                       ) : stale ? (
                         <span>请重新配音</span>
                       ) : null}
@@ -1090,6 +1254,22 @@ export default function Production({ projectId }: { projectId?: string }) {
                     </div>
                   );
                 })}
+                {!dirty && selectable.includes('voice') && version.brief.script && (
+                  <details>
+                    <summary>校对配音与字幕</summary>
+                    <SpeechTimeline
+                      key={version.outputs.voice.id}
+                      projectId={pid.current}
+                      title={version.brief.title}
+                      segments={[{
+                        id: version.outputs.voice.id,
+                        text: version.brief.script,
+                        audioUrl: urlFor('voice'),
+                      }]}
+                      onSave={canEdit ? saveSubtitles : undefined}
+                    />
+                  </details>
+                )}
                 {available.length > 0 && !dirty && (
                   <>
                     <button
@@ -1108,7 +1288,7 @@ export default function Production({ projectId }: { projectId?: string }) {
                               {file.mime.startsWith('image/') ? (
                                 <img src={urlFor(key)} alt={names[key]} />
                               ) : file.mime.startsWith('audio/') ? (
-                                <audio controls src={urlFor(key)} />
+                                <VoicePlayer src={urlFor(key)} title={version.brief.title + ' · 配音'} />
                               ) : (
                                 <FilePreview url={urlFor(key)} name={file.name} html={key === 'page'} />
                               )}
@@ -1138,6 +1318,21 @@ export default function Production({ projectId }: { projectId?: string }) {
                           仅展示勾选的 {available.length} 份文件。链接有效期 7 天，后续编辑会保留为新版本。
                         </p>
                         <label className="pr-field">
+                          分享权限
+                          <select
+                            aria-label="分享权限"
+                            value={license}
+                            onChange={(e) => {
+                              setLicense(e.target.value as keyof typeof shareLicenseLabels);
+                              setLink('');
+                            }}
+                          >
+                            {Object.entries(shareLicenseLabels).map(([key, label]) => (
+                              <option key={key} value={key}>{label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="pr-field">
                           访问口令（可选）
                           <input
                             maxLength={128}
@@ -1160,7 +1355,7 @@ export default function Production({ projectId }: { projectId?: string }) {
                             <button
                               onClick={() =>
                                 work('正在复制…', async () => {
-                                  await navigator.clipboard.writeText(link);
+                                  if (!(await copyText(link))) throw Error('请选中链接手动复制。');
                                   setMessage('链接已复制');
                                 })
                               }
@@ -1170,12 +1365,21 @@ export default function Production({ projectId }: { projectId?: string }) {
                             </button>
                           </>
                         ) : (
-                          <button onClick={() => work('正在创建分享…', share)}>
+                          <button disabled={!online} onClick={() => work('正在创建分享…', share)}>
                             <Link2 size={16} />
                             创建分享链接
                           </button>
                         )}
                       </details>
+                    )}
+                    {canSpend && (
+                      <DeliverySubmission
+                        key={`${versionNumber}:${available.join(',')}`}
+                        projectId={pid.current}
+                        revision={versionNumber}
+                        title={version.brief.title}
+                        files={available.map((key) => version.outputs[key])}
+                      />
                     )}
                   </>
                 )}
@@ -1200,13 +1404,14 @@ export default function Production({ projectId }: { projectId?: string }) {
                     </button>
                   </div>
                 )}
+                {canSpend && !dirty && selectable.length > 0 && <ReuseFeedback projectId={pid.current} />}
                 {shares.length > 0 && (
                   <details>
                     <summary>管理有效分享（{shares.length}）</summary>
                     {shares.map((s) => (
                       <div key={s.id} className="pr-row">
                         <a target="_blank" rel="noreferrer" href={s.url || '/share/' + s.slug}>
-                          {s.title} · {new Date(s.createdAt).toLocaleString('zh-CN')}
+                          {s.title} · {shareLicenseLabels[s.license || 'assets']} · {new Date(s.createdAt).toLocaleString('zh-CN')}
                         </a>
                         <button
                           onClick={() =>
@@ -1234,7 +1439,7 @@ export default function Production({ projectId }: { projectId?: string }) {
                 </div>
                 {history.map((v) => (
                   <div className="pr-row" key={v.revision}>
-                    <span>第 {v.revision} 版</span>
+                    <span>第 {v.revision} 版{v.refined && ` · 精修${names[v.refined]}`}</span>
                     <small>{new Date(v.createdAt).toLocaleString('zh-CN')}</small>
                     {v.revision === versionNumber ? (
                       <strong>当前</strong>

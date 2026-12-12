@@ -1,6 +1,6 @@
 import { TemplateReviews } from './admin/TemplateReviews';
 import { ShowcaseStats } from './admin/ShowcaseStats';
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   Monitor,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Shield,
   Trash2,
@@ -48,10 +49,8 @@ import {
   Badge,
   Button,
   EmptyState,
-  KpiCard,
   SegmentedTabs,
   Switch,
-  TrendChart,
   formatShortDateTime,
 } from '../ui/Primitives';
 import { ConfirmModal, Modal } from '../ui/Modal';
@@ -59,6 +58,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { lazyWithRetry } from '../core/lazyWithRetry';
 import { CardGridSkeleton } from '../ui/Skeleton';
+import './admin/console.css';
 
 const AdminModelsPanel = lazyWithRetry(() => import('./AdminModelsPanel').then((m) => ({ default: m.AdminModelsPanel })), 'admin-models');
 const AdminOverviewPanel = lazyWithRetry(() => import('./admin/AdminOverviewPanel').then((m) => ({ default: m.AdminOverviewPanel })), 'admin-overview');
@@ -75,13 +75,6 @@ const PLAN_LABELS: Record<string, string> = {
   pro: '专业创作者',
   studio: '工作室版',
   enterprise: '企业定制',
-};
-
-const CAP_LABELS: Record<string, string> = {
-  chat: '对话',
-  coding: '编程',
-  image: '生图',
-  speech: '配音',
 };
 
 const ADMIN_TICKET_STATUS: Record<string, string> = {
@@ -106,46 +99,178 @@ const REPLY_TEMPLATES = [
   '您好，该问题已完成修复并上线，请刷新页面后重试体验，如仍有异常欢迎随时追问。',
 ];
 
-type AdminTab =
-  | 'overview'
-  | 'users'
-  | 'tasks'
-  | 'finance'
-  | 'plans'
-  | 'content'
-  | 'codes'
-  | 'models'
-  | 'tickets'
-  | 'sessions'
-  | 'projects'
-  | 'maintenance'
-  | 'audit';
+const ADMIN_GROUPS = [
+  {
+    label: '运营监控',
+    items: [
+      { value: 'overview', label: '运营大盘', icon: Activity, keywords: '概览 数据 趋势 注册 公告 广播 模板审核' },
+      { value: 'tasks', label: '任务监控', icon: ListChecks, keywords: '队列 工作台 失败' },
+      { value: 'models', label: '模型集群', icon: Cpu, keywords: '上游 中转站 服务商 API 巡检 默认模型' },
+    ],
+  },
+  {
+    label: '用户计费',
+    items: [
+      { value: 'users', label: '用户与配额', icon: Users, keywords: '成员 账号 权限 积分' },
+      { value: 'finance', label: '财务账本', icon: Wallet, keywords: '积分 流水 消耗 退款' },
+      { value: 'plans', label: '方案定价', icon: CreditCard, keywords: '订阅 套餐 价格 会员' },
+      { value: 'codes', label: '兑换/邀请码', icon: Gift, keywords: '兑换码 邀请码 注册' },
+    ],
+  },
+  {
+    label: '内容支持',
+    items: [
+      { value: 'content', label: '内容治理', icon: Layers, keywords: '模板 分享 外链 市场 存储' },
+      { value: 'projects', label: '全站项目', icon: FolderClosed, keywords: '项目库 空项目 作品' },
+      { value: 'tickets', label: '工单受理', icon: HelpCircle, keywords: '反馈 回复 客服 帮助' },
+    ],
+  },
+  {
+    label: '安全运维',
+    items: [
+      { value: 'sessions', label: '在线会话', icon: Monitor, keywords: '登录 设备 IP' },
+      { value: 'maintenance', label: '运维工具箱', icon: Wrench, keywords: '维护 清理 诊断 数据库' },
+      { value: 'audit', label: '安全审计', icon: Shield, keywords: '日志 操作记录' },
+    ],
+  },
+] as const;
 
-const ALL_ADMIN_TABS: AdminTab[] = [
-  'overview',
-  'users',
-  'tasks',
-  'finance',
-  'plans',
-  'content',
-  'models',
-  'codes',
-  'tickets',
-  'sessions',
-  'projects',
-  'maintenance',
-  'audit',
-];
+type AdminItem = typeof ADMIN_GROUPS[number]['items'][number];
+type AdminTab = AdminItem['value'];
+const ADMIN_ITEMS = ADMIN_GROUPS.flatMap<AdminItem>((group) => group.items);
+
+const SELF_LOADING_TABS = new Set<AdminTab>(['tasks', 'finance', 'plans', 'content', 'maintenance']);
+type LoadState = { ready: boolean; loading: boolean; error?: string };
+type BillingCodes = Awaited<ReturnType<typeof api.adminListBillingCodes>>;
+type AdminProject = Awaited<ReturnType<typeof api.adminListProjects>>['projects'][number];
+
+function codeStatus(code: BillingCodes['inviteCodes'][number] | BillingCodes['redemptionCodes'][number]) {
+  if (code.disabled) return '已停用';
+  if (code.expiresAt && Date.parse(code.expiresAt) <= Date.now()) return '已过期';
+  if (code.usedCount >= code.maxUses) return '已用完';
+  return '可用';
+}
+
+const AUDIT_FILTERS = {
+  all: { label: '全部日志', pattern: /.*/ },
+  auth: { label: '登录认证', pattern: /login|logout|register|password|session/i },
+  admin: { label: '管理员操作', pattern: /^admin\./i },
+  credits: { label: '积分财务', pattern: /credit|billing|redeem|plan/i },
+  broadcast: { label: '公告与广播', pattern: /broadcast|config|share|marketplace/i },
+};
+
+function AdminNavigation({ tab, onSelect }: { tab: AdminTab; onSelect: (next: AdminTab) => void }) {
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const groups = ADMIN_GROUPS.map((group) => ({
+    label: group.label,
+    items: group.items.filter((item) =>
+      `${group.label} ${item.label} ${item.value} ${item.keywords}`.toLowerCase().includes(query),
+    ),
+  })).filter((group) => group.items.length);
+  const matches = groups.flatMap((group) => group.items);
+  const focusTab = matches.find((item) => item.value === tab) ?? matches[0];
+  const activeTab = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!query && window.matchMedia('(max-width: 820px)').matches) {
+      activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }, [tab, query]);
+
+  function choose(next: AdminTab) {
+    setSearch('');
+    if (tab !== next) onSelect(next);
+  }
+
+  return (
+    <nav className="admin-directory" aria-label="管理员后台功能导航">
+      <div className="ms-page-head">
+        <div className="ms-page-title-lockup">
+          <InlineOrbAvatar size={44} elevated initialAction="cool" clickAction="notify" openQuickChat label="运营后台 AI 巡检助手" />
+          <h1>企业运营与多租户管理后台</h1>
+        </div>
+        <label className="admin-directory-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            className="ms-input"
+            aria-label="搜索后台分区"
+            placeholder="搜索分区或功能"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'Escape') setSearch('');
+              if (event.key === 'Enter' && query && matches.length) choose(matches[0].value);
+            }}
+          />
+        </label>
+      </div>
+      {matches.length ? (
+        <div
+          className="admin-groups"
+          role="tablist"
+          aria-label="后台分区"
+          onKeyDown={(event) => {
+            const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+            if (!keys.includes(event.key)) return;
+            event.preventDefault();
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const index = buttons.indexOf(event.target as HTMLButtonElement);
+            const step = event.key === 'ArrowRight' ? 1 : -1;
+            let next = (index + buttons.length + step) % buttons.length;
+            if (event.key === 'Home') next = 0;
+            if (event.key === 'End') next = buttons.length - 1;
+            buttons[next]?.focus();
+          }}
+        >
+          {groups.map((group) => (
+            <div key={group.label} className="admin-group" role="presentation">
+              <span className="admin-group-label">{group.label}</span>
+              <div className="admin-group-items" role="presentation">
+                {group.items.map(({ value, icon: Icon, label }) => (
+                  <button
+                    key={value}
+                    ref={tab === value ? activeTab : undefined}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === value}
+                    aria-controls="admin-panel"
+                    tabIndex={focusTab.value === value ? 0 : -1}
+                    onClick={() => choose(value)}
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div role="status" className="admin-result-row">
+          找不到匹配的后台分区
+          <Button size="sm" variant="secondary" onClick={() => setSearch('')}>显示全部分区</Button>
+        </div>
+      )}
+    </nav>
+  );
+}
 
 export function AdminConsolePage({ section }: { section: string }) {
-  const { user, refreshAll } = useAuth();
+  const { user } = useAuth();
   const { navigate } = useRouter();
   const { notify } = useToast();
 
-  const initialTab = (ALL_ADMIN_TABS.includes(section as AdminTab)
-    ? section
-    : 'overview') as AdminTab;
-  const [tab, setTab] = useState<AdminTab>(initialTab);
+  const activeItem = ADMIN_ITEMS.find((item) => item.value === section) ?? ADMIN_ITEMS[0];
+  const tab = activeItem.value;
+  const selectTab = (next: string) => navigate({ page: 'admin', section: next }, { replace: true });
+  const requests = useRef<Partial<Record<AdminTab, number>>>({});
+  const [loads, setLoads] = useState<Partial<Record<AdminTab, LoadState>>>({});
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const loadState = loads[tab];
+  const panelReady = SELF_LOADING_TABS.has(tab) || loadState?.ready;
 
   // State per tab
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -153,12 +278,14 @@ export function AdminConsolePage({ section }: { section: string }) {
   const [metricsHours, setMetricsHours] = useState<number>(48);
   const [series, setSeries] = useState<AdminMetricsSeriesPoint[]>([]);
   const [inspectUserId, setInspectUserId] = useState<string | null>(null);
+  const closeUser = useCallback(() => setInspectUserId(null), []);
   const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'admin' | 'user'>('all');
   const [userPlanFilter, setUserPlanFilter] = useState<string>('all');
+  const [userStatusFilter, setUserStatusFilter] = useState('all');
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [projectOnlyEmpty, setProjectOnlyEmpty] = useState(false);
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<{ id: string; title: string; ownerUsername?: string } | null>(null);
-  const [auditCatFilter, setAuditCatFilter] = useState<'all' | 'auth' | 'admin' | 'credits' | 'broadcast'>('all');
+  const [auditCatFilter, setAuditCatFilter] = useState<keyof typeof AUDIT_FILTERS>('all');
   const [inspectAudit, setInspectAudit] = useState<AuditLogEntry | null>(null);
 
   const [users, setUsers] = useState<User[]>([]);
@@ -182,10 +309,9 @@ export function AdminConsolePage({ section }: { section: string }) {
   const [creditReason, setCreditReason] = useState('管理员发放公测积分');
   const [deleteUserTarget, setDeleteUserTarget] = useState<User | null>(null);
 
-  const [codes, setCodes] = useState<{
-    redemptionCodes: Array<{ code: string; credits: number; planId: string | null; maxUses: number; usedCount: number; note: string; disabled?: number; expiresAt?: string | null; createdAt: string }>;
-    inviteCodes: Array<{ code: string; maxUses: number; usedCount: number; bonusCredits: number; note: string; disabled?: number; expiresAt?: string | null; createdAt: string }>;
-  }>({ redemptionCodes: [], inviteCodes: [] });
+  const [codes, setCodes] = useState<BillingCodes>({ redemptionCodes: [], inviteCodes: [] });
+  const [codeSearch, setCodeSearch] = useState('');
+  const [codeFilter, setCodeFilter] = useState('all');
   const [rcCount, setRcCount] = useState(3);
   const [rcCredits, setRcCredits] = useState(1000);
   const [rcPlan, setRcPlan] = useState<string>('pro');
@@ -202,64 +328,90 @@ export function AdminConsolePage({ section }: { section: string }) {
   const [pendingKickSession, setPendingKickSession] = useState<SessionItem | null>(null);
 
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [ticketSearch, setTicketSearch] = useState('');
   const [ticketFilter, setTicketFilter] = useState<'all' | 'open' | 'answered' | 'resolved'>('all');
   const [selectedTicketId, setSelectedTicketId] = useState<string>('');
   const [mobileTicketDetail, setMobileTicketDetail] = useState(false);
   const [ticketDetail, setTicketDetail] = useState<{ ticket: SupportTicket; messages: TicketMessage[] } | null>(null);
-  const [adminReplyText, setAdminReplyText] = useState('');
+  const [ticketError, setTicketError] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingAdminReply, setSendingAdminReply] = useState(false);
 
   const [sessions, setSessions] = useState<SessionItem[]>([]);
-  const [allProjects, setAllProjects] = useState<Array<{ id: string; title: string; category?: string; ownerUsername?: string; messageCount: number; assetCount: number; taskCount: number; updatedAt: string }>>([]);
+  const [allProjects, setAllProjects] = useState<AdminProject[]>([]);
   const [projectSearch, setProjectSearch] = useState('');
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [auditSearch, setAuditSearch] = useState('');
 
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
+  const ticketQuery = ticketSearch.trim().toLowerCase();
+  const visibleTickets = tickets.filter((ticket) => {
+    if (ticketFilter === 'open' && ticket.status !== 'open' && ticket.status !== 'in_progress') return false;
+    if (ticketFilter === 'answered' && ticket.status !== 'answered') return false;
+    if (ticketFilter === 'resolved' && ticket.status !== 'resolved' && ticket.status !== 'closed') return false;
+    return [ticket.subject, ticket.username, ticket.displayName, ADMIN_TICKET_CAT[ticket.category], ticket.id]
+      .join(' ').toLowerCase().includes(ticketQuery);
+  });
+  const activeTicket = visibleTickets.find((ticket) => ticket.id === selectedTicketId) ?? visibleTickets[0];
+  const activeTicketId = activeTicket?.id;
+  const adminReplyText = activeTicketId ? replyDrafts[activeTicketId] || '' : '';
+  const setAdminReplyText = (text: string) => {
+    if (activeTicketId) setReplyDrafts((previous) => ({ ...previous, [activeTicketId]: text }));
+  };
 
-  const loadTab = useCallback(async (target: AdminTab, overrideHours?: number) => {
+  const loadTab = useCallback(async (target: AdminTab) => {
+    if (SELF_LOADING_TABS.has(target)) return;
+    const requestId = (requests.current[target] ?? 0) + 1;
+    requests.current[target] = requestId;
+    const isLatest = () => requests.current[target] === requestId;
+    setLoads((prev) => ({ ...prev, [target]: { ready: !!prev[target]?.ready, loading: true } }));
     try {
       if (target === 'overview') {
-        const h = overrideHours ?? metricsHours;
         const [ov, met, sys] = await Promise.all([
           api.adminOverview(),
-          api.adminMetrics(h),
+          api.adminMetrics(metricsHours),
           api.adminOpsSystem().catch(() => null),
         ]);
+        if (!isLatest()) return;
         setOverview(ov);
         setSeries(met.series || []);
         setOpsSystem(sys);
       } else if (target === 'users') {
         const res = await api.adminListUsers(debouncedUserSearch);
+        if (!isLatest()) return;
         setUsers(res.users || []);
       } else if (target === 'codes') {
         const res = await api.adminListBillingCodes();
+        if (!isLatest()) return;
         setCodes(res);
       } else if (target === 'models') {
         const [res, defaults] = await Promise.all([api.listProviders(), api.getModelDefaults()]);
+        if (!isLatest()) return;
         setProviders(res.providers || []);
         setModelDefaults(defaults || {});
       } else if (target === 'tickets') {
         const res = await api.adminListTickets();
-        const list = res.tickets || [];
-        setTickets(list);
-        setSelectedTicketId((prev) => (prev && list.some((x) => x.id === prev) ? prev : list[0]?.id || ''));
+        if (!isLatest()) return;
+        setTickets(res.tickets || []);
       } else if (target === 'sessions') {
         const res = await api.adminListSessions();
+        if (!isLatest()) return;
         setSessions(res.sessions || []);
       } else if (target === 'projects') {
         const res = await api.adminListProjects();
+        if (!isLatest()) return;
         setAllProjects(res.projects || []);
       } else if (target === 'audit') {
         const res = await api.adminAuditLogs(200);
+        if (!isLatest()) return;
         setAuditLogs(res.logs || []);
       }
+      setLoads((prev) => ({ ...prev, [target]: { ready: true, loading: false } }));
     } catch (err) {
-      notify({ tone: 'error', title: (err as Error).message });
+      if (!isLatest()) return;
+      const error = (err as Error).message || '数据加载失败';
+      setLoads((prev) => ({ ...prev, [target]: { ready: !!prev[target]?.ready, loading: false, error } }));
     }
-  }, [debouncedUserSearch, metricsHours, notify]);
+  }, [debouncedUserSearch, metricsHours]);
 
   useEffect(() => {
     if (user?.role === 'admin') loadTab(tab);
@@ -267,23 +419,22 @@ export function AdminConsolePage({ section }: { section: string }) {
 
   // Load full ticket thread whenever admin selects a ticket in the 2-column Ticket Workbench
   useEffect(() => {
-    if (tab !== 'tickets' || !selectedTicketId) {
-      setTicketDetail(null);
-      return;
-    }
+    setTicketDetail(null);
+    setTicketError('');
+    if (tab !== 'tickets' || !activeTicketId) return;
     let alive = true;
     api
-      .getTicketDetail(selectedTicketId)
+      .getTicketDetail(activeTicketId)
       .then((res) => {
         if (alive) setTicketDetail(res);
       })
-      .catch(() => {
-        if (alive) setTicketDetail(null);
+      .catch((err) => {
+        if (alive) setTicketError(err.message || '工单详情读取失败');
       });
     return () => {
       alive = false;
     };
-  }, [tab, selectedTicketId]);
+  }, [tab, activeTicketId, tickets]);
 
   if (user?.role !== 'admin') {
     return (
@@ -298,131 +449,90 @@ export function AdminConsolePage({ section }: { section: string }) {
     );
   }
 
+  const userQueryPending = userSearch.trim() !== debouncedUserSearch || Boolean(loadState?.loading || loadState?.error);
+  const visibleUsers = users.filter((entry) =>
+    (userRoleFilter === 'all' || entry.role === userRoleFilter) &&
+    (userPlanFilter === 'all' || entry.planId === userPlanFilter) &&
+    (userStatusFilter === 'all' || entry.status === userStatusFilter),
+  );
+  const selectedIds = new Set(selectedUserIds);
+  const checkedUsers = visibleUsers.filter((entry) => selectedIds.has(entry.id)).map((entry) => entry.id);
+  const projectQuery = projectSearch.trim().toLowerCase();
+  const visibleProjects = allProjects.filter((project) => {
+    if (projectOnlyEmpty && (project.messageCount || project.taskCount || project.assetCount)) return false;
+    return [project.title, project.ownerUsername, project.ownerDisplayName, project.category, project.id]
+      .join(' ').toLowerCase().includes(projectQuery);
+  });
+  const auditQuery = auditSearch.trim().toLowerCase();
+  const visibleLogs = auditLogs.filter((log) =>
+    AUDIT_FILTERS[auditCatFilter].pattern.test(log.action) &&
+    [log.actorName, log.action, log.target, log.detail, log.ip].join(' ').toLowerCase().includes(auditQuery),
+  );
+  const codeQuery = codeSearch.trim().toLowerCase();
+  const matchesCode = (code: BillingCodes['inviteCodes'][number] | BillingCodes['redemptionCodes'][number]) =>
+    (codeFilter === 'all' || codeStatus(code) === codeFilter) &&
+    [code.code, code.note].join(' ').toLowerCase().includes(codeQuery);
+  const redemptionCodes = codes.redemptionCodes.filter(matchesCode);
+  const inviteCodes = codes.inviteCodes.filter(matchesCode);
+
   return (
-    <div className="ms-page">
-      <div className="ms-page-head">
-        <div className="ms-page-title-lockup">
-          <InlineOrbAvatar size={68} elevated initialAction="cool" clickAction="notify" openQuickChat label="运营后台 AI 巡检助手" />
-          <div>
-            <h1>企业运营与多租户管理后台</h1>
-            <p>实时观测站点指标、管理多租户用户配额、发放邀请码/兑换码、调度模型集群与导出安全审计日志。</p>
+    <div className="ms-page admin-console">
+      <AdminNavigation tab={tab} onSelect={selectTab} />
+      <section id="admin-panel" className="admin-panel" role="tabpanel" aria-labelledby="admin-section-title" aria-busy={loadState?.loading}>
+        <header className="admin-section-head">
+          <h2 id="admin-section-title"><activeItem.icon size={19} />{activeItem.label}</h2>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={loadState?.loading}
+            onClick={() => {
+              setRefreshVersion((value) => value + 1);
+              if (!SELF_LOADING_TABS.has(tab)) void loadTab(tab);
+            }}
+          >
+            <RefreshCw size={14} /> {loadState?.loading ? '正在刷新' : '刷新数据'}
+          </Button>
+        </header>
+        {loadState?.error && (
+          <div role="alert" className="admin-load-error">
+            {activeItem.label}加载失败，{loadState.error}
+            {loadState.ready && '。下方显示上次读取的数据。'}
           </div>
-        </div>
-        <Button variant="secondary" onClick={() => loadTab(tab)}>
-          <RefreshCw size={15} /> 刷新数据
-        </Button>
-      </div>
-
-      {/* Categorized 4-Domain Operations Navigation Dock (All 13 modules visible at a glance, zero clipping) */}
-      <nav className="ms-admin-nav-dock" aria-label="管理员后台功能导航">
-        {[
-          {
-            group: '核心观测',
-            items: [
-              { value: 'overview' as AdminTab, label: '运营大盘', icon: <Activity size={14} /> },
-              { value: 'tasks' as AdminTab, label: '任务监控', icon: <ListChecks size={14} /> },
-              { value: 'models' as AdminTab, label: '模型集群', icon: <Cpu size={14} /> },
-            ],
-          },
-          {
-            group: '用户与商业化',
-            items: [
-              { value: 'users' as AdminTab, label: '用户与配额', icon: <Users size={14} /> },
-              { value: 'finance' as AdminTab, label: '财务账本', icon: <Wallet size={14} /> },
-              { value: 'plans' as AdminTab, label: '方案定价', icon: <CreditCard size={14} /> },
-              { value: 'codes' as AdminTab, label: '兑换/邀请码', icon: <Gift size={14} /> },
-            ],
-          },
-          {
-            group: '内容与支持',
-            items: [
-              { value: 'content' as AdminTab, label: '内容治理', icon: <Layers size={14} /> },
-              { value: 'projects' as AdminTab, label: '全站项目', icon: <FolderClosed size={14} /> },
-              { value: 'tickets' as AdminTab, label: '工单受理', icon: <HelpCircle size={14} /> },
-            ],
-          },
-          {
-            group: '安全与运维',
-            items: [
-              { value: 'sessions' as AdminTab, label: '在线会话', icon: <Monitor size={14} /> },
-              { value: 'maintenance' as AdminTab, label: '运维工具箱', icon: <Wrench size={14} /> },
-              { value: 'audit' as AdminTab, label: '安全审计', icon: <Shield size={14} /> },
-            ],
-          },
-        ].map((grp) => (
-          <div key={grp.group} className="ms-admin-nav-group">
-            <span className="ms-admin-nav-label">{grp.group}</span>
-            <div className="ms-admin-nav-pills" role="tablist" aria-label={grp.group}>
-              {grp.items.map((item) => {
-                const active = tab === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`ms-admin-nav-pill ${active ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setTab(item.value);
-                      navigate({ page: 'admin', section: item.value }, { replace: true });
-                    }}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
-
-      {/* 1. OVERVIEW (Executive Telemetry, Patrol Health, Policy & Live Broadcast) */}
-      <Suspense fallback={<CardGridSkeleton count={6} />}>
-      {tab === 'overview' && overview && <><ShowcaseStats/><TemplateReviews/></>}
-      {tab === 'overview' && overview && (
-        <AdminOverviewPanel
-          overview={overview}
-          system={opsSystem}
-          series={series}
-          hours={metricsHours}
-          onChangeHours={(h) => {
-            setMetricsHours(h);
-            loadTab('overview', h);
-          }}
-          onJumpTab={(next) => {
-            const target = next as AdminTab;
-            setTab(target);
-            navigate({ page: 'admin', section: target }, { replace: true });
-          }}
-          onReload={() => loadTab('overview')}
-        />
-      )}
-
-      {/* 1B. TASKS & COMPUTE QUEUE MONITOR */}
-      {tab === 'tasks' && <AdminTasksPanel />}
-
-      {/* 1C. FINANCE & CREDIT ECONOMY CENTER */}
-      {tab === 'finance' && (
-        <AdminFinancePanel onInspectUser={(uid) => setInspectUserId(uid)} />
-      )}
-
-      {/* 1C2. PLANS & PRICING STRATEGY */}
-      {tab === 'plans' && <AdminPlansPanel />}
-
-      {/* 1D. CONTENT, SHARES & MARKETPLACE GOVERNANCE */}
-      {tab === 'content' && <AdminContentPanel />}
-
-      {/* 1E. SYSTEM MAINTENANCE & DIAGNOSTICS TOOLBOX */}
-      {tab === 'maintenance' && <AdminMaintenancePanel />}
-      </Suspense>
+        )}
+        {!panelReady && !loadState?.error && <CardGridSkeleton count={4} />}
+        {panelReady && (
+          <Suspense fallback={<CardGridSkeleton count={4} />}>
+            {tab === 'overview' && overview && (
+              <>
+                <AdminOverviewPanel
+                  overview={overview}
+                  system={opsSystem}
+                  series={series}
+                  hours={metricsHours}
+                  refreshVersion={refreshVersion}
+                  onChangeHours={setMetricsHours}
+                  onJumpTab={selectTab}
+                  onReload={() => loadTab('overview')}
+                >
+                  <div className="admin-showcase">
+                    <ShowcaseStats refreshVersion={refreshVersion} />
+                    <TemplateReviews refreshVersion={refreshVersion} />
+                  </div>
+                </AdminOverviewPanel>
+              </>
+            )}
+            {tab === 'tasks' && <AdminTasksPanel refreshVersion={refreshVersion} />}
+            {tab === 'finance' && <AdminFinancePanel refreshVersion={refreshVersion} onInspectUser={setInspectUserId} />}
+            {tab === 'plans' && <AdminPlansPanel refreshVersion={refreshVersion} />}
+            {tab === 'content' && <AdminContentPanel refreshVersion={refreshVersion} />}
+            {tab === 'maintenance' && <AdminMaintenancePanel refreshVersion={refreshVersion} />}
 
       {/* 2. USERS */}
       {tab === 'users' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 8, flex: '1 1 260px', flexWrap: 'wrap' }}>
-              <input className="ms-input" style={{ flex: '1 1 220px' }} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="搜索用户名、昵称或邮箱…" aria-label="搜索用户" />
+            <div className="admin-filters admin-users-filters" onChange={() => setSelectedUserIds([])}>
+              <input className="ms-input" type="search" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="搜索用户名、昵称或邮箱" aria-label="搜索用户" />
               <select className="ms-select" style={{ width: 'auto' }} aria-label="按角色筛选" value={userRoleFilter} onChange={(e) => setUserRoleFilter(e.target.value as 'all' | 'admin' | 'user')}>
                 <option value="all">全部角色</option>
                 <option value="admin">仅管理员</option>
@@ -435,14 +545,19 @@ export function AdminConsolePage({ section }: { section: string }) {
                 <option value="studio">工作室版</option>
                 <option value="enterprise">企业定制</option>
               </select>
-              <Button variant="secondary" onClick={() => loadTab('users')}>搜索</Button>
+              <select className="ms-select" aria-label="按账号状态筛选" value={userStatusFilter} onChange={(e) => setUserStatusFilter(e.target.value)}>
+                <option value="all">全部状态</option>
+                <option value="active">已启用</option>
+                <option value="disabled">已停用</option>
+              </select>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Button
                 variant="secondary"
+                disabled={userQueryPending || !visibleUsers.length}
                 onClick={() => {
                   const header = ['username', 'displayName', 'email', 'role', 'status', 'planId', 'creditBalance', 'projectCount', 'lastLoginAt'];
-                  const rows = users.map((u) =>
+                  const rows = visibleUsers.map((u) =>
                     [u.username, u.displayName, u.email || '', u.role, u.status, u.planId, u.creditBalance ?? 0, u.projectCount ?? 0, u.lastLoginAt || '']
                       .map((v) => `"${String(v).replace(/"/g, '""')}"`)
                       .join(','),
@@ -454,7 +569,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                   a.download = `gdai-users-${new Date().toISOString().slice(0, 10)}.csv`;
                   a.click();
                   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  notify({ tone: 'success', title: `已导出 ${users.length} 条用户档案 CSV` });
+                  notify({ tone: 'success', title: `已导出 ${visibleUsers.length} 条用户档案 CSV` });
                 }}
               >
                 <Download size={14} /> 导出 CSV
@@ -465,9 +580,25 @@ export function AdminConsolePage({ section }: { section: string }) {
             </div>
           </div>
 
-          {selectedUserIds.length > 0 && (
+          <div className="admin-result-row">
+            <label className="admin-select-all">
+              <input
+                type="checkbox"
+                aria-label="全选当前用户列表"
+                disabled={userQueryPending || !visibleUsers.length}
+                checked={visibleUsers.length > 0 && checkedUsers.length === visibleUsers.length}
+                ref={(input) => {
+                  if (input) input.indeterminate = checkedUsers.length > 0 && checkedUsers.length < visibleUsers.length;
+                }}
+                onChange={(e) => setSelectedUserIds(e.target.checked ? visibleUsers.map((u) => u.id) : [])}
+              />
+              全选当前结果
+            </label>
+            <span role="status">{userQueryPending && !loadState?.error ? '查询中…' : `共 ${visibleUsers.length} 名用户`}</span>
+          </div>
+          {checkedUsers.length > 0 && !userQueryPending && (
             <div className="ms-card" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, background: 'var(--brand-soft)', borderColor: 'var(--brand)' }}>
-              <strong style={{ fontSize: '0.88rem' }}>已勾选 {selectedUserIds.length} 名用户</strong>
+              <strong style={{ fontSize: '0.88rem' }}>已勾选 {checkedUsers.length} 名用户</strong>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <Button
                   size="sm"
@@ -475,7 +606,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                   onClick={async () => {
                     const res = await api.adminOpsBatchCredits({
                       cohort: 'selected',
-                      userIds: selectedUserIds,
+                      userIds: checkedUsers,
                       delta: 500,
                       reason: '管理员批量发放 500 积分激励',
                       notify: true,
@@ -491,7 +622,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                   size="sm"
                   variant="secondary"
                   onClick={async () => {
-                    const res = await api.adminOpsBatchUsersAction({ action: 'enable', userIds: selectedUserIds });
+                    const res = await api.adminOpsBatchUsersAction({ action: 'enable', userIds: checkedUsers });
                     notify({ tone: 'success', title: `已批量启用 ${res.affected} 个账号` });
                     setSelectedUserIds([]);
                     await loadTab('users');
@@ -503,7 +634,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                   size="sm"
                   variant="danger"
                   onClick={async () => {
-                    const res = await api.adminOpsBatchUsersAction({ action: 'disable', userIds: selectedUserIds });
+                    const res = await api.adminOpsBatchUsersAction({ action: 'disable', userIds: checkedUsers });
                     notify({ tone: 'success', title: `已批量停用 ${res.affected} 个账号（已跳过当前管理员）` });
                     setSelectedUserIds([]);
                     await loadTab('users');
@@ -520,14 +651,7 @@ export function AdminConsolePage({ section }: { section: string }) {
             <table className="ms-table ms-table-responsive ms-admin-table">
               <thead>
                 <tr>
-                  <th scope="col" style={{ width: 34 }}>
-                    <input
-                      type="checkbox"
-                      aria-label="全选当前用户列表"
-                      checked={users.length > 0 && selectedUserIds.length === users.length}
-                      onChange={(e) => setSelectedUserIds(e.target.checked ? users.map((u) => u.id) : [])}
-                    />
-                  </th>
+                  <th scope="col">选择</th>
                   <th scope="col">用户</th>
                   <th scope="col">角色 / 状态</th>
                   <th scope="col">方案 / 积分</th>
@@ -537,17 +661,17 @@ export function AdminConsolePage({ section }: { section: string }) {
                 </tr>
               </thead>
               <tbody>
-                {users
-                  .filter((u) => (userRoleFilter === 'all' || u.role === userRoleFilter) && (userPlanFilter === 'all' || u.planId === userPlanFilter))
-                  .map((u) => {
+                {!visibleUsers.length && <tr><td colSpan={7} className="admin-empty-row">没有符合条件的用户</td></tr>}
+                {visibleUsers.map((u) => {
                   const isSelf = u.id === user.id;
-                  const checked = selectedUserIds.includes(u.id);
+                  const checked = selectedIds.has(u.id);
                   return (
                     <tr key={u.id} className="ms-content-auto">
                       <td data-label="选择">
                         <input
                           type="checkbox"
                           aria-label={`选择用户 ${u.username}`}
+                          disabled={userQueryPending}
                           checked={checked}
                           onChange={(e) =>
                             setSelectedUserIds((prev) =>
@@ -557,10 +681,12 @@ export function AdminConsolePage({ section }: { section: string }) {
                         />
                       </td>
                       <td data-label="用户">
+                        <div>
                         <button type="button" className="ms-link-btn" onClick={() => setInspectUserId(u.id)}>
                           <strong>{u.displayName}</strong>
                         </button>
                         <div className="ms-hint">@{u.username} {u.email ? `· ${u.email}` : ''}</div>
+                        </div>
                       </td>
                       <td data-label="角色 / 状态">
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -575,7 +701,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                       </td>
                       <td data-label="项目 / 会话" className="ms-tabular">{u.projectCount ?? 0} 项目 · {u.activeSessions ?? 0} 在线</td>
                       <td data-label="最近登录" className="ms-tabular">{formatShortDateTime(u.lastLoginAt)}</td>
-                      <td data-label="管理操作">
+                      <td data-label="管理操作" data-actions="true">
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                           <Button size="sm" variant="secondary" onClick={() => setInspectUserId(u.id)}>
                             <Eye size={13} /> 档案
@@ -630,9 +756,24 @@ export function AdminConsolePage({ section }: { section: string }) {
 
       {/* 3. CODES (Custom Batch Generator + Revoke/Enable Toggles) */}
       {tab === 'codes' && (
+        <>
+        <div className="admin-filters">
+          <input
+            className="ms-input"
+            type="search"
+            value={codeSearch}
+            onChange={(event) => setCodeSearch(event.target.value)}
+            aria-label="搜索兑换码或邀请码"
+            placeholder="搜索兑换码、邀请码或备注"
+          />
+          <select className="ms-select" aria-label="按使用状态筛选" value={codeFilter} onChange={(event) => setCodeFilter(event.target.value)}>
+            <option value="all">全部状态</option>
+            {['可用', '已用完', '已过期', '已停用'].map((option) => <option key={option}>{option}</option>)}
+          </select>
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: 16 }}>
           <div className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 style={{ margin: 0, fontSize: '1.02rem' }}>积分 / 套餐兑换码 ({codes.redemptionCodes.length})</h2>
+            <h2 style={{ margin: 0, fontSize: '1.02rem' }}>积分 / 套餐兑换码 ({redemptionCodes.length})</h2>
             <form
               className="ms-card"
               style={{ padding: 12, background: 'var(--bg-subtle)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8, alignItems: 'end' }}
@@ -684,16 +825,18 @@ export function AdminConsolePage({ section }: { section: string }) {
               </Button>
             </form>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 420, overflowY: 'auto' }}>
-              {codes.redemptionCodes.map((c) => (
-                <div key={c.code} className="ms-card" style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, opacity: c.disabled ? 0.58 : 1 }}>
+              {!redemptionCodes.length && <span className="ms-hint" role="status">{codes.redemptionCodes.length ? '没有匹配的兑换码' : '暂无兑换码'}</span>}
+              {redemptionCodes.map((c) => (
+                <div key={c.code} className="admin-code-row">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <strong style={{ fontFamily: 'var(--font-mono)' }}>{c.code}</strong>
-                      {c.disabled ? <Badge tone="danger">已作废</Badge> : null}
+                      <Badge tone={codeStatus(c) === '可用' ? 'success' : 'neutral'}>{codeStatus(c)}</Badge>
                       {c.note && <Badge>{c.note}</Badge>}
                     </div>
                     <div className="ms-hint">
                       +{c.credits} 积分 {c.planId ? `· 升 ${PLAN_LABELS[c.planId] || c.planId}` : ''} · 已领 {c.usedCount}/{c.maxUses}
+                      {c.expiresAt && ` · ${formatShortDateTime(c.expiresAt)} 到期`}
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -725,7 +868,7 @@ export function AdminConsolePage({ section }: { section: string }) {
           </div>
 
           <div className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 style={{ margin: 0, fontSize: '1.02rem' }}>注册邀请码池 ({codes.inviteCodes.length})</h2>
+            <h2 style={{ margin: 0, fontSize: '1.02rem' }}>注册邀请码 ({inviteCodes.length})</h2>
             <form
               className="ms-card"
               style={{ padding: 12, background: 'var(--bg-subtle)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8, alignItems: 'end' }}
@@ -762,15 +905,19 @@ export function AdminConsolePage({ section }: { section: string }) {
               </Button>
             </form>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 420, overflowY: 'auto' }}>
-              {codes.inviteCodes.map((c) => (
-                <div key={c.code} className="ms-card" style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, opacity: c.disabled ? 0.58 : 1 }}>
+              {!inviteCodes.length && <span className="ms-hint" role="status">{codes.inviteCodes.length ? '没有匹配的邀请码' : '暂无邀请码'}</span>}
+              {inviteCodes.map((c) => (
+                <div key={c.code} className="admin-code-row">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <strong style={{ fontFamily: 'var(--font-mono)' }}>{c.code}</strong>
-                      {c.disabled ? <Badge tone="danger">已停用</Badge> : null}
+                      <Badge tone={codeStatus(c) === '可用' ? 'success' : 'neutral'}>{codeStatus(c)}</Badge>
                       {c.note && <Badge>{c.note}</Badge>}
                     </div>
-                    <div className="ms-hint">附赠 +{c.bonusCredits} 积分 · 已用 {c.usedCount}/{c.maxUses}</div>
+                    <div className="ms-hint">
+                      附赠 +{c.bonusCredits} 积分 · 已用 {c.usedCount}/{c.maxUses}
+                      {c.expiresAt && ` · ${formatShortDateTime(c.expiresAt)} 到期`}
+                    </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <Button
@@ -800,6 +947,7 @@ export function AdminConsolePage({ section }: { section: string }) {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {/* 4. MODELS CENTER — 2 Panels: Upstream Relays & Web Studio Routing */}
@@ -816,10 +964,14 @@ export function AdminConsolePage({ section }: { section: string }) {
       {/* 5. TICKETS — Full 2-Column Workbench (Read full body + thread + custom reply + templates!) */}
       {tab === 'tickets' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="admin-filters">
           <SegmentedTabs
             ariaLabel="按状态筛选工单"
             value={ticketFilter}
-            onChange={setTicketFilter}
+            onChange={(filter) => {
+              setTicketFilter(filter);
+              setMobileTicketDetail(false);
+            }}
             options={[
               { value: 'all', label: '全部工单', count: tickets.length },
               { value: 'open', label: '待处理', count: tickets.filter((x) => x.status === 'open' || x.status === 'in_progress').length },
@@ -827,29 +979,44 @@ export function AdminConsolePage({ section }: { section: string }) {
               { value: 'resolved', label: '已解决', count: tickets.filter((x) => x.status === 'resolved' || x.status === 'closed').length },
             ]}
           />
+          <input
+            className="ms-input"
+            type="search"
+            value={ticketSearch}
+            onChange={(event) => {
+              setTicketSearch(event.target.value);
+              setMobileTicketDetail(false);
+            }}
+            aria-label="搜索工单"
+            placeholder="搜索工单主题、用户或分类"
+          />
+          </div>
           {tickets.length === 0 ? (
             <EmptyState title="暂无待处理工单" description="所有用户反馈的工单会在此按优先级排队处理。" />
+          ) : !visibleTickets.length ? (
+            <div role="status" className="admin-result-row">
+              没有符合条件的工单
+              <Button size="sm" variant="secondary" onClick={() => {
+                setTicketFilter('all');
+                setTicketSearch('');
+                setMobileTicketDetail(false);
+              }}>清除筛选</Button>
+            </div>
           ) : (
             <div className={`ms-master-detail ${mobileTicketDetail ? 'has-selection' : ''}`}>
               {/* Left Ticket Queue */}
               <div className="ms-card ms-master-pane" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 620, overflowY: 'auto' }}>
-                {tickets
-                  .filter((t) => {
-                    if (ticketFilter === 'open') return t.status === 'open' || t.status === 'in_progress';
-                    if (ticketFilter === 'answered') return t.status === 'answered';
-                    if (ticketFilter === 'resolved') return t.status === 'resolved' || t.status === 'closed';
-                    return true;
-                  })
-                  .map((t) => (
+                {visibleTickets.map((t) => (
                     <button
                       key={t.id}
                       type="button"
+                      aria-pressed={activeTicketId === t.id}
                       className="ms-card ms-card-interactive"
                       style={{
                         padding: 12,
                         textAlign: 'left',
-                        borderColor: t.id === selectedTicketId ? 'var(--brand)' : 'var(--border-hairline)',
-                        background: t.id === selectedTicketId ? 'var(--brand-soft)' : 'var(--bg-surface)',
+                        borderColor: t.id === activeTicketId ? 'var(--brand)' : 'var(--border-hairline)',
+                        background: t.id === activeTicketId ? 'var(--brand-soft)' : 'var(--bg-surface)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 6,
@@ -878,8 +1045,6 @@ export function AdminConsolePage({ section }: { section: string }) {
 
               {/* Right Ticket Detail & Custom Reply Composer */}
               <div className="ms-card ms-card-pad ms-detail-pane" style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 420 }}>
-                {ticketDetail ? (
-                  <>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -888,6 +1053,8 @@ export function AdminConsolePage({ section }: { section: string }) {
                     >
                       <ArrowLeft size={14} /> 返回工单队列
                     </Button>
+                {ticketDetail && ticketDetail.ticket.id === activeTicketId ? (
+                  <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, borderBottom: '1px solid var(--border-hairline)', paddingBottom: 12 }}>
                       <div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
@@ -906,9 +1073,8 @@ export function AdminConsolePage({ section }: { section: string }) {
                           const nextSt = ticketDetail.ticket.status === 'resolved' ? 'open' : 'resolved';
                           await api.adminUpdateTicket(ticketDetail.ticket.id, { status: nextSt });
                           notify({ tone: 'success', title: nextSt === 'resolved' ? '工单已标记解决' : '工单已重新打开' });
+                          setMobileTicketDetail(false);
                           await loadTab('tickets');
-                          const refreshed = await api.getTicketDetail(ticketDetail.ticket.id);
-                          setTicketDetail(refreshed);
                         }}
                       >
                         <CheckCircle2 size={14} /> {ticketDetail.ticket.status === 'resolved' ? '重新打开' : '标记已解决'}
@@ -949,10 +1115,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                         if (!adminReplyText.trim() || sendingAdminReply) return;
                         setSendingAdminReply(true);
                         try {
-                          const res = await api.replyTicket(ticketDetail.ticket.id, adminReplyText.trim());
-                          setTicketDetail((prev) =>
-                            prev ? { ...prev, ticket: { ...prev.ticket, status: 'answered' }, messages: [...prev.messages, res.message] } : prev,
-                          );
+                          await api.replyTicket(ticketDetail.ticket.id, adminReplyText.trim());
                           setAdminReplyText('');
                           notify({ tone: 'success', title: '定制回复已发送并推送通知给用户' });
                           loadTab('tickets');
@@ -981,6 +1144,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                         className="ms-textarea"
                         rows={3}
                         value={adminReplyText}
+                        disabled={sendingAdminReply}
                         onChange={(e) => setAdminReplyText(e.target.value)}
                         placeholder="阅读上方完整工单正文后，输入针对性回复内容…"
                         aria-label="管理员自定义工单回复"
@@ -993,8 +1157,8 @@ export function AdminConsolePage({ section }: { section: string }) {
                     </form>
                   </>
                 ) : (
-                  <div className="ms-hint" style={{ margin: 'auto', textAlign: 'center' }}>
-                    请从左侧工单列表中选择一条工单，查看完整正文并回复处理。
+                  <div className="ms-hint" role="status" style={{ margin: 'auto', textAlign: 'center' }}>
+                    {ticketError || '正在读取工单…'}
                   </div>
                 )}
               </div>
@@ -1021,6 +1185,7 @@ export function AdminConsolePage({ section }: { section: string }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <input
               className="ms-input"
+              type="search"
               style={{ maxWidth: 360 }}
               value={projectSearch}
               onChange={(e) => setProjectSearch(e.target.value)}
@@ -1028,6 +1193,7 @@ export function AdminConsolePage({ section }: { section: string }) {
               aria-label="筛选全站项目"
             />
             <Switch label="仅看零内容空项目" checked={projectOnlyEmpty} onCheckedChange={setProjectOnlyEmpty} />
+            <span role="status" className="ms-hint">{visibleProjects.length} / {allProjects.length} 个项目</span>
           </div>
         <div className="ms-table-wrap" role="region" aria-label="全站项目列表">
           <table className="ms-table ms-table-responsive">
@@ -1042,19 +1208,13 @@ export function AdminConsolePage({ section }: { section: string }) {
               </tr>
             </thead>
             <tbody>
-              {allProjects
-                .filter((p) => {
-                  if (projectOnlyEmpty && (p.messageCount > 0 || p.taskCount > 0 || p.assetCount > 0)) return false;
-                  const q = projectSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return `${p.title} ${p.ownerUsername || ''} ${p.category || ''}`.toLowerCase().includes(q);
-                })
-                .map((p) => (
+              {!visibleProjects.length && <tr><td colSpan={6} className="admin-empty-row">{allProjects.length ? '没有符合条件的项目' : '暂无项目'}</td></tr>}
+              {visibleProjects.map((p) => (
                 <tr key={p.id}>
                   <td data-label="项目名称"><strong>{p.title}</strong></td>
-                  <td data-label="归属用户">@{p.ownerUsername || 'admin'}</td>
+                  <td data-label="归属用户">{p.ownerUsername ? `@${p.ownerUsername}` : p.ownerDisplayName || '—'}</td>
                   <td data-label="分类"><Badge>{p.category || '默认分类'}</Badge></td>
-                  <td data-label="统计" className="ms-tabular">{p.messageCount} / {p.taskCount} / {p.assetCount}</td>
+                  <td data-label="对话 / 任务 / 作品" className="ms-tabular">{p.messageCount} / {p.taskCount} / {p.assetCount}</td>
                   <td data-label="最近更新" className="ms-tabular">{formatShortDateTime(p.updatedAt)}</td>
                   <td data-label="操作">
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1079,26 +1239,22 @@ export function AdminConsolePage({ section }: { section: string }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <div className="ms-admin-chip-row" role="group" aria-label="按审计分类筛选">
-              {[
-                { id: 'all' as const, label: '全部日志' },
-                { id: 'auth' as const, label: '登录认证' },
-                { id: 'admin' as const, label: '管理员操作' },
-                { id: 'credits' as const, label: '积分财务' },
-                { id: 'broadcast' as const, label: '公告与广播' },
-              ].map((c) => (
+              {(Object.keys(AUDIT_FILTERS) as Array<keyof typeof AUDIT_FILTERS>).map((id) => (
                 <button
-                  key={c.id}
+                  key={id}
                   type="button"
-                  className={`ms-admin-chip ${auditCatFilter === c.id ? 'is-active' : ''}`}
-                  onClick={() => setAuditCatFilter(c.id)}
+                  aria-pressed={auditCatFilter === id}
+                  className={`ms-admin-chip ${auditCatFilter === id ? 'is-active' : ''}`}
+                  onClick={() => setAuditCatFilter(id)}
                 >
-                  {c.label}
+                  {AUDIT_FILTERS[id].label}
                 </button>
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input
                 className="ms-input"
+                type="search"
                 style={{ width: 240 }}
                 value={auditSearch}
                 onChange={(e) => setAuditSearch(e.target.value)}
@@ -1106,13 +1262,14 @@ export function AdminConsolePage({ section }: { section: string }) {
                 aria-label="筛选审计日志"
               />
               <a className="ms-btn ms-btn-secondary ms-btn-sm" href="/api/admin/audit/export?format=csv">
-                <Download size={14} /> 导出 CSV
+                <Download size={14} /> 导出全部 CSV
               </a>
               <a className="ms-btn ms-btn-secondary ms-btn-sm" href="/api/admin/audit/export?format=json">
-                <Download size={14} /> 导出 JSON
+                <Download size={14} /> 导出全部 JSON
               </a>
             </div>
           </div>
+          <span role="status" className="ms-hint">最近 {auditLogs.length} 条日志中匹配 {visibleLogs.length} 条</span>
           <div className="ms-table-wrap" role="region" aria-label="安全审计日志">
             <table className="ms-table ms-table-responsive">
               <thead>
@@ -1126,23 +1283,18 @@ export function AdminConsolePage({ section }: { section: string }) {
                 </tr>
               </thead>
               <tbody>
-                {auditLogs
-                  .filter((l) => {
-                    if (auditCatFilter === 'auth' && !/login|logout|register|password|session/i.test(l.action)) return false;
-                    if (auditCatFilter === 'admin' && !/^admin\./i.test(l.action)) return false;
-                    if (auditCatFilter === 'credits' && !/credit|billing|redeem|plan/i.test(l.action)) return false;
-                    if (auditCatFilter === 'broadcast' && !/broadcast|config|share|marketplace/i.test(l.action)) return false;
-                    const q = auditSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return `${l.actorName} ${l.action} ${l.target} ${l.detail} ${l.ip || ''}`.toLowerCase().includes(q);
-                  })
-                  .map((l) => (
+                {!visibleLogs.length && <tr><td colSpan={6} className="admin-empty-row">{auditLogs.length ? '没有符合条件的日志' : '暂无审计日志'}</td></tr>}
+                {visibleLogs.map((l) => (
                   <tr key={l.id} style={{ cursor: 'pointer' }} onClick={() => setInspectAudit(l)}>
                     <td data-label="时间" className="ms-tabular">{formatShortDateTime(l.createdAt)}</td>
                     <td data-label="操作者">@{l.actorName}</td>
                     <td data-label="动作"><Badge>{l.action}</Badge></td>
                     <td data-label="目标">{l.target}</td>
-                    <td data-label="详情" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.detail}</td>
+                    <td data-label="详情" style={{ maxWidth: 320 }}>
+                      <button className="ms-link-btn admin-audit-detail" type="button" onClick={() => setInspectAudit(l)} aria-label={`查看审计详情 ${l.id}`}>
+                        <Eye size={14} /><span>{l.detail || '查看详情'}</span>
+                      </button>
+                    </td>
                     <td data-label="IP" className="ms-tabular">{l.ip || '—'}</td>
                   </tr>
                 ))}
@@ -1152,12 +1304,16 @@ export function AdminConsolePage({ section }: { section: string }) {
         </div>
       )}
 
+          </Suspense>
+        )}
+      </section>
+
       {/* 360° User Inspector Drawer */}
       {inspectUserId && (
         <Suspense fallback={null}>
           <AdminUserDetailSheet
             userId={inspectUserId}
-            onClose={() => setInspectUserId(null)}
+            onClose={closeUser}
             onOpenCredits={(u) => {
               setCreditUser(u as unknown as User);
               setCreditPlan(u.planId || 'free');

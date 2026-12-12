@@ -1,0 +1,59 @@
+/* Keep the directory above the data so wide tables keep the full workspace. */
+.admin-console { min-width: 0; max-width: 1560px; overflow-wrap: anywhere; }
+.admin-directory { margin-bottom: 22px; min-width: 0; }
+.admin-directory .ms-page-head { flex-wrap: wrap; gap: 12px; }
+.admin-directory-search { display: flex; align-items: center; position: relative; }
+.admin-directory-search > svg { position: absolute; left: 12px; color: var(--ink-muted); }
+.admin-directory-search input { padding-left: 36px; }
+.admin-groups { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 14px 0; border-block: 1px solid var(--border-hairline); }
+.admin-group { display: grid; align-content: start; gap: 6px; }
+.admin-group-label { color: var(--ink-muted); font-weight: 600; font-size: .8rem; padding-left: 10px; }
+.admin-group-items, .admin-result-row, .admin-select-all, .admin-section-head, .admin-section-head h2, .admin-code-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.admin-group-items { gap: 3px; }
+.admin-group-items button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius-sm); color: var(--ink-secondary); background: transparent; border: 0; cursor: pointer; transition: background var(--dur-fast); }
+.admin-group-items button:hover { background: var(--bg-hover); }
+.admin-group-items button[aria-selected=true] { color: var(--brand); background: var(--brand-soft); font-weight: 650; }
+.admin-section-head, .admin-result-row { justify-content: space-between; }
+.admin-section-head h2 { font-size: 1.15rem; margin: 0; }
+.admin-panel, .admin-showcase { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 16px; }
+.admin-panel > *, .admin-panel .ms-card { min-width: 0; }
+.admin-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.admin-filters .ms-input { flex: 2 1 200px; min-width: 0; }
+.admin-filters .ms-select { flex: 1 1 135px; min-width: 0; }
+.admin-result-row, .admin-code-row { color: var(--ink-secondary); font-size: .9rem; }
+.admin-audit-detail, .admin-empty-row { padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-load-error { padding: 14px; border-radius: var(--radius-sm); color: var(--danger); background: var(--danger-soft); }
+.admin-panel .ms-table-wrap { max-width: 100%; overflow: auto; }
+.admin-panel :is(th,td) { font-variant-numeric: tabular-nums; }
+.admin-panel tbody tr:hover { background: var(--surface-2); }
+.admin-reuse-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 16px; }
+.admin-channel { border-bottom: 1px solid var(--border-hairline); }
+.admin-channel summary { cursor: pointer; padding-block: 12px; }
+.admin-channel p { color: var(--ink-secondary); margin: 0 0 12px; }
+.admin-rank-identity { flex: 1 0 min(10rem, 100%); min-width: 0; text-align: left; white-space: normal; }
+.admin-panel .ms-admin-rank-row { flex-wrap: wrap; }
+@media (max-width: 820px) {
+  .admin-panel .ms-admin-rank-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
+  .admin-panel .ms-admin-rank-row > :nth-child(4) { grid-column: 2; }
+  .admin-directory-search { width: 100%; }
+  .admin-panel .ms-tabs:is([aria-label="按状态筛选工单"], [aria-label="切换模型配置板块"]) {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+  }
+  .admin-panel .ms-tabs:is([aria-label="按状态筛选工单"], [aria-label="切换模型配置板块"]) .ms-tab {
+    justify-content: center;
+    white-space: normal;
+    min-height: 44px;
+    padding: 6px;
+  }
+  .admin-groups { gap: 14px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+  .admin-group { flex: none; }
+  .admin-group-items { flex-wrap: nowrap; }
+  .admin-group-items button { min-height: 44px; }
+  .admin-directory h1 { font-size: 1.2rem; }
+  .admin-panel .ms-card { max-width: 100%; overflow-x: auto; }
+  .admin-panel .ms-admin-kpi-6 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}

@@ -669,10 +669,10 @@ export const api = {
       method: 'POST',
       body: {},
     }),
-  retrySpeech: (projectId: string, taskId: string) =>
+  retrySpeech: (projectId: string, taskId: string, quotedCredits?: number) =>
     request<SpeechTask>(`/api/projects/${encodeURIComponent(projectId)}/speech/${encodeURIComponent(taskId)}/retry`, {
       method: 'POST',
-      body: {},
+      body: { quotedCredits },
     }),
   submitSpeechBatch: (projectId: string, payload: Record<string, unknown>) =>
     request<Record<string, unknown>>(`/api/projects/${encodeURIComponent(projectId)}/speech-batches`, {
@@ -845,10 +845,10 @@ export const api = {
   },
   createMarketplaceItem: (payload: Record<string, unknown>) =>
     request<{ item: MarketplaceItem }>('/api/marketplace', { method: 'POST', body: payload }),
-  remixMarketplaceItem: (id: string) =>
+  remixMarketplaceItem: (id: string, options: { original?: boolean } = {}) =>
     request<{ project: ProjectDetail; studio: string; template: MarketplaceItem }>(
       `/api/marketplace/${encodeURIComponent(id)}/remix`,
-      { method: 'POST', body: {} },
+      { method: 'POST', body: options },
     ),
   deleteMarketplaceItem: (id: string) =>
     request<{ ok: boolean }>(`/api/marketplace/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -859,6 +859,7 @@ export const api = {
     payload: {
       title?: string;
       scope?: 'preview' | 'readonly' | 'delivery';
+      license?: ProjectShare['license'];
       assetIds?: string[];
       versionId?: string;
       passcode?: string;
@@ -883,6 +884,9 @@ export const api = {
         slug: string;
         title: string;
         scope: string;
+        license?: ProjectShare['license'];
+        canRemix?: boolean;
+        canDownload?: boolean;
         viewCount: number;
         createdAt: string;
         expiresAt: string | null;

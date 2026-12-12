@@ -6,6 +6,7 @@ import {
   Bell,
   Blocks,
   Coins,
+  Compass,
   Copy,
   CreditCard,
   Download,
@@ -23,10 +24,8 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
-  Pause,
   Pin,
   PinOff,
-  Play,
   Plus,
   Search,
   Settings,
@@ -39,8 +38,6 @@ import {
 } from 'lucide-react';
 import {
   useActiveTasks,
-  useAudioControl,
-  useAudioProgress,
   useAuth,
   useBilling,
   useCapabilities,
@@ -54,8 +51,9 @@ import { useI18n } from '../core/i18n';
 import { useGlobalShortcuts } from '../core/shortcuts';
 import { lazyWithRetry } from '../core/lazyWithRetry';
 import { preloadRoute } from '../core/routePreload';
+import { MobileBottomNav } from '../mobile/MobileBottomNav';
+import { projectRoute, projectRouteLabel, useRecentProjects } from '../navigation/projectRoute';
 import { Badge, Button } from '../ui/Primitives';
-import { EqualizerBars } from '../ui/InteractiveFX';
 import {
   FocusPomodoroModal,
   FocusPomodoroTopbarChip,
@@ -66,7 +64,6 @@ import { Modal } from '../ui/Modal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RowActionMenu } from '../ui/RowActionMenu';
 import { Tooltip } from '../ui/Tooltip';
-import { OrbAvatarHost } from '../orb/OrbAvatarHost';
 import { orbPlay } from '../orb/orbBridge';
 import { api } from '../core/api';
 import { useSseStatus } from '../core/sse';
@@ -88,27 +85,6 @@ const DiagnosticsModal = lazyWithRetry(
   'diagnostics-modal',
 );
 
-function MiniAudioProgress({ seek }: { seek: (sec: number) => void }) {
-  const { currentTime, duration } = useAudioProgress();
-  return (
-    <>
-      <input
-        type="range"
-        aria-label="音频播放进度"
-        min={0}
-        max={duration || 1}
-        step={0.1}
-        value={currentTime}
-        onChange={(e) => seek(Number(e.target.value))}
-        style={{ width: '100%' }}
-      />
-      <span className="ms-hint" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-        {Math.floor(currentTime)}s / {Math.floor(duration)}s
-      </span>
-    </>
-  );
-}
-
 export function AppShell({
   children,
   crumb,
@@ -125,13 +101,7 @@ export function AppShell({
   const { activeTasks } = useActiveTasks();
   const { unreadNotifications } = useNotifications();
   const { resolvedTheme, toggleTheme, zenMode, toggleZenMode } = useTheme();
-  const { track, playing, togglePlay, seek, closePlayer } = useAudioControl();
   const { route, navigate } = useRouter();
-
-  useEffect(() => {
-    if (!track) return;
-    orbPlay(playing ? 'speaking' : 'idle');
-  }, [track, playing]);
 
   const prevUnreadRef = useRef(unreadNotifications);
   useEffect(() => {
@@ -141,12 +111,14 @@ export function AppShell({
     prevUnreadRef.current = unreadNotifications;
   }, [unreadNotifications]);
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { notify } = useToast();
   const pomodoro = usePomodoroController();
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [manualCollapse, setManualCollapse] = useState<boolean | null>(null);
+  const drawerMode = viewportWidth <= 960;
+  const collapsed = !drawerMode && (manualCollapse ?? (route.page === 'studio' && viewportWidth <= 1440));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -161,20 +133,17 @@ export function AppShell({
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<{ id: string; title: string } | null>(null);
   const toolboxRef = useRef<HTMLDivElement>(null);
 
-  const sidebarProjects = useMemo(() => {
-    return projects
-      .filter((p) => !p.archived)
-      .sort((a, b) => {
-        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-        return (b.updatedAt || '').localeCompare(a.updatedAt || '');
-      })
-      .slice(0, 6);
-  }, [projects]);
+  const recentProjects = useRecentProjects(projects);
+  const sidebarProjects = useMemo(
+    () => [...recentProjects].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).slice(0, 6),
+    [recentProjects],
+  );
 
   // Close toolbox popover on outside click, Escape, or route change
   useEffect(() => {
     setToolboxOpen(false);
-  }, [route]);
+    setMobileMenuOpen(false);
+  }, [route, drawerMode]);
 
   useEffect(() => {
     if (!toolboxOpen) return;
@@ -194,27 +163,31 @@ export function AppShell({
     };
   }, [toolboxOpen]);
 
-  // Auto-collapse main navigation into compact icon rail inside creative studios on desktop 961..1440px
   useEffect(() => {
-    if (manualCollapse !== null) return;
-    if (
-      route.page === 'studio' &&
-      typeof window !== 'undefined' &&
-      window.innerWidth > 960 &&
-      window.innerWidth <= 1440
-    ) {
-      setCollapsed(true);
-    } else if (route.page !== 'studio' || (typeof window !== 'undefined' && window.innerWidth <= 960)) {
-      setCollapsed(false);
-    }
-  }, [route.page, manualCollapse]);
+    const resize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setMobileMenuOpen(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.querySelector<HTMLElement>('#ms-workspace-nav .ms-mobile-only')?.focus();
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+      document.getElementById('ms-open-workspace-nav')?.focus({ preventScroll: true });
+    };
+  }, [mobileMenuOpen]);
 
   const toggleSidebarCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      setManualCollapse(next);
-      return next;
-    });
+    if (drawerMode) setMobileMenuOpen((open) => !open);
+    else setManualCollapse(!collapsed);
   };
 
   const runningCount = useMemo(
@@ -229,7 +202,7 @@ export function AppShell({
       const created = await api.createProject({ title: '新创作项目' });
       await refreshProjects();
       setMobileMenuOpen(false);
-      navigate({ page: 'studio', projectId: created.id, studio: 'chat' });
+      navigate(projectRoute(created));
     } catch (err) {
       notify({ tone: 'error', title: '新建项目失败', description: (err as Error).message });
     } finally {
@@ -243,6 +216,7 @@ export function AppShell({
     { id: 'new-proj', combo: 'mod+shift+n', label: '新建创作项目', category: '创作', handler: handleCreateProject },
     { id: 'help', combo: '?', label: '查看键盘快捷键', category: '界面', handler: () => setShortcutsOpen(true) },
     { id: 'go-home', combo: 'g h', label: '前往工作台', category: '导航', handler: () => go({ page: 'home' }) },
+    { id: 'go-discover', combo: 'g d', label: '前往发现', category: '导航', handler: () => go({ page: 'discover' }) },
     { id: 'go-projects', combo: 'g p', label: '前往项目库', category: '导航', handler: () => go({ page: 'projects' }) },
     { id: 'go-resources', combo: 'g r', label: '前往云端资产', category: '导航', handler: () => go({ page: 'resources' }) },
     { id: 'go-market', combo: 'g m', label: '前往模板市场', category: '导航', handler: () => go({ page: 'marketplace' }) },
@@ -251,6 +225,7 @@ export function AppShell({
 
   const navPrimary = [
     { id: 'home', label: t('nav.home'), icon: <Home size={17} />, to: { page: 'home' as const } },
+    { id: 'discover', label: { 'zh-CN': '发现', 'en-US': 'Discover', 'ja-JP': '見つける' }[locale], icon: <Compass size={17} />, to: { page: 'discover' as const } },
     { id: 'projects', label: t('nav.projects'), icon: <FolderClosed size={17} />, to: { page: 'projects' as const } },
     { id: 'resources', label: t('nav.resources'), icon: <Layers size={17} />, to: { page: 'resources' as const } },
     { id: 'marketplace', label: t('nav.marketplace'), icon: <Sparkles size={17} />, to: { page: 'marketplace' as const } },
@@ -290,7 +265,7 @@ export function AppShell({
   const isStudioRoute = route.page === 'studio';
 
   return (
-    <div className={`ms-shell ${collapsed ? 'is-collapsed' : ''} ${zenMode ? 'is-zen' : ''} ${track ? 'has-mini-audio' : ''} ${isStudioRoute ? 'is-studio-route' : ''}`}>
+    <div className={`ms-shell ${collapsed ? 'is-collapsed' : ''} ${zenMode && !drawerMode ? 'is-zen' : ''} ${isStudioRoute ? 'is-studio-route' : ''}`}>
       <a className="skip-link visually-hidden" href="#ms-main-content">
         跳到主要内容
       </a>
@@ -304,6 +279,8 @@ export function AppShell({
       )}
 
       <aside
+        id="ms-workspace-nav"
+        inert={drawerMode && !mobileMenuOpen}
         className={`ms-sidebar ${mobileMenuOpen ? 'is-mobile-open' : ''}`}
         aria-label="主工作区导航"
       >
@@ -393,16 +370,19 @@ export function AppShell({
               </div>
               <ul className="ms-nav-list">
                 {sidebarProjects.map((p) => {
-                  const active = route.page === 'studio' && route.projectId === p.id;
+                  const active = (route.page === 'studio' || route.page === 'produce') && route.projectId === p.id;
+                  const target = projectRoute(p);
                   return (
                     <li key={p.id}>
                       <div className={`ms-nav-row ${active ? 'is-active' : ''}`}>
                         <a
-                          href={routeToPath({ page: 'studio', projectId: p.id, studio: 'chat' })}
+                          href={routeToPath(target)}
+                          title={`${p.title} · ${projectRouteLabel(p)}`}
+                          aria-current={active ? 'page' : undefined}
                           className={`ms-nav-item ${active ? 'is-active' : ''}`}
-                          onMouseEnter={() => preloadRoute('studio')}
-                          onFocus={() => preloadRoute('studio')}
-                          onClick={(e) => onNavLinkClick(e, { page: 'studio', projectId: p.id, studio: 'chat' })}
+                          onMouseEnter={() => preloadRoute(target.page)}
+                          onFocus={() => preloadRoute(target.page)}
+                          onClick={(e) => onNavLinkClick(e, target)}
                         >
                           {Boolean(p.pinned) ? (
                             <Pin size={13} style={{ flexShrink: 0, color: 'var(--brand)' }} aria-hidden="true" />
@@ -449,7 +429,7 @@ export function AppShell({
                                     tone: 'success',
                                     title: `已复制项目「${cloned.title}」`,
                                     actionLabel: '打开新项目',
-                                    onAction: () => navigate({ page: 'studio', projectId: cloned.id, studio: 'chat' }),
+                                    onAction: () => navigate(projectRoute(cloned)),
                                   });
                                 } catch (err) {
                                   notify({ tone: 'error', title: (err as Error).message });
@@ -611,7 +591,7 @@ export function AppShell({
         </div>
       </aside>
 
-      <div className="ms-main-wrap">
+      <div className="ms-main-wrap" inert={mobileMenuOpen}>
         {/* Quiet, high-craft single-row Topbar — secondary gadgets tucked into Toolbox popover */}
         <header className="ms-topbar">
           <div className="ms-topbar-left">
@@ -619,6 +599,9 @@ export function AppShell({
               variant="ghost"
               size="icon"
               className="ms-mobile-only"
+              id="ms-open-workspace-nav"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="ms-workspace-nav"
               aria-label="打开导航抽屉"
               onClick={() => setMobileMenuOpen(true)}
             >
@@ -813,51 +796,9 @@ export function AppShell({
           </div>
         </main>
 
-        {track && (
-          <div className="ms-mini-audio" role="region" aria-label="全局音频播放器">
-            <Button variant="primary" size="icon" aria-label={playing ? '暂停播放' : '继续播放'} onClick={togglePlay}>
-              {playing ? <Pause size={16} /> : <Play size={16} />}
-            </Button>
-            <EqualizerBars active={playing} />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {track.title}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <MiniAudioProgress seek={seek} />
-              </div>
-            </div>
-            <Button variant="ghost" size="icon" aria-label="关闭播放器" onClick={closePlayer}>
-              <X size={16} />
-            </Button>
-          </div>
-        )}
       </div>
 
-      {!isStudioRoute && (
-        <nav className="ms-mobile-tabbar" aria-label="移动端快捷导航">
-          {[
-            { id: 'home', label: '开始', icon: <Home size={19} />, to: { page: 'home' as const } },
-            { id: 'projects', label: '项目', icon: <FolderClosed size={19} />, to: { page: 'projects' as const } },
-            { id: 'marketplace', label: '市场', icon: <Sparkles size={19} />, to: { page: 'marketplace' as const } },
-            { id: 'resources', label: '资产', icon: <Layers size={19} />, to: { page: 'resources' as const } },
-            { id: 'settings', label: '我的', icon: <Settings size={19} />, to: { page: 'settings' as const, section: 'account' } },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`ms-mobile-tab ${route.page === tab.id ? 'is-active' : ''}`}
-              aria-current={route.page === tab.id ? 'page' : undefined}
-              onClick={() => go(tab.to)}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          ))}
-        </nav>
-      )}
-
-      <OrbAvatarHost />
+      {drawerMode && !mobileMenuOpen && !isStudioRoute && <MobileBottomNav />}
 
       {cmdOpen && (
         <Suspense fallback={null}>
@@ -961,7 +902,7 @@ export function AppShell({
             ['Ctrl / Cmd + B', '收起 / 展开左侧工作区导航栏'],
             ['Ctrl / Cmd + Shift + N', '快速新建创作项目'],
             ['Alt + 1 ～ 7', '在项目内一键切换 7 大创作工坊'],
-            ['G → H / P / R / M / S', '两键直达工作台 / 项目库 / 资产 / 市场 / 设置'],
+            ['G → H / D / P / R / M / S', '直达创作 / 发现 / 项目库 / 资产 / 市场 / 设置'],
             ['?', '随时呼出快捷键速查表'],
             ['Esc', '关闭当前弹窗、抽屉或命令面板'],
           ].map(([keys, desc]) => (

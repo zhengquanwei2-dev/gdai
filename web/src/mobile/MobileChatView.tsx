@@ -16,15 +16,16 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { api } from '../core/api';
+import { api, ApiError } from '../core/api';
+import { CreditQuote, CreditReceipt, creditKindName, useCreditQuote } from '../core/billing';
 import { AiContentNotice } from '../ui/AiContentNotice';
 import { copyText } from '../core/clipboard';
 import { usePersistentDraft } from '../core/draftStore';
 import { useRouter } from '../core/router';
 import { useSseStream } from '../core/sse';
-import { useToast } from '../core/store';
-import type { ProjectDetail } from '../core/types';
-import { consumeStudioHandoff, setStudioHandoff } from '../studios/studioHandoff';
+import { useAuth, useBilling, useToast } from '../core/store';
+import type { ProjectDetail, TaskItem } from '../core/types';
+import { consumeStudioHandoff, setStudioHandoff, studioPath } from '../studios/studioHandoff';
 import { StudioModelPicker } from '../studios/StudioModelPicker';
 import { MarkdownView, type ExtractedArtifact } from '../ui/MarkdownView';
 import { JellyMascotMark } from '../ui/JellyMascotMark';
@@ -34,10 +35,14 @@ import { MobileBottomSheet } from './MobileBottomSheet';
 export function MobileChatView({ projectId }: { projectId: string }) {
   const { navigate } = useRouter();
   const { notify } = useToast();
+  const { user } = useAuth();
+  const { refreshBilling } = useBilling();
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [retryTask, setRetryTask] = useState<TaskItem | null>(null);
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
   const [copiedId, setCopiedId] = useState('');
   const [streamText, setStreamText] = useState('');
@@ -45,6 +50,8 @@ export function MobileChatView({ projectId }: { projectId: string }) {
   const [previewArtifact, setPreviewArtifact] = useState<ExtractedArtifact | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const locked = useRef(false);
+  const pending = useRef(new Map<string, string>());
 
   const { value: input, setValue: setInput, clear: clearInput } = usePersistentDraft(`m-chat:${projectId}`);
 
@@ -75,8 +82,11 @@ export function MobileChatView({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     const handoff = consumeStudioHandoff(projectId, 'chat');
-    if (handoff?.prompt?.trim()) setInput((prev) => prev || handoff.prompt!);
-    if (handoff?.assetId) setAttachedIds((prev) => (prev.includes(handoff.assetId!) ? prev : [...prev, handoff.assetId!]));
+    if (!handoff) return;
+    const prompt = handoff.prompt?.trim();
+    if (prompt) setInput((prev) => prev.trim() === prompt ? prev : [prev, prompt].filter(Boolean).join('\n\n'));
+    const ids = handoff.assetIds || (handoff.assetId ? [handoff.assetId] : []);
+    if (ids.length) setAttachedIds((prev) => [...new Set([...prev, ...ids])]);
   }, [projectId, setInput]);
 
   useSseStream(
@@ -102,19 +112,23 @@ export function MobileChatView({ projectId }: { projectId: string }) {
     );
   }, [project, activeConvId]);
 
-  const runningTask = useMemo(
-    () => (project?.tasks || []).find((t) => t.state === 'running' || t.state === 'queued') || null,
-    [project],
-  );
+  const tasks = useMemo(() => (project?.tasks || []).filter(
+    (task) => !task.conversationId || task.conversationId === activeConvId,
+  ), [project, activeConvId]);
+  const runningTask = tasks.find((t) => t.state === 'running' || t.state === 'queued');
+  const lastMessageByTask = useMemo(() => {
+    const last = new Map<string, string>();
+    for (const msg of messages) if (msg.taskId) last.set(msg.taskId, msg.id);
+    return last;
+  }, [messages]);
 
   // Surface latest failed task even when no assistant message was saved for it
   const orphanFailedTask = useMemo(() => {
-    if (runningTask || !project?.tasks?.length) return null;
-    const latest = [...project.tasks].sort((a, b) => Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || ''))[0];
+    if (runningTask || !tasks.length) return null;
+    const latest = [...tasks].sort((a, b) => Date.parse(b.updatedAt || b.createdAt || '') - Date.parse(a.updatedAt || a.createdAt || ''))[0];
     if (!latest || latest.state !== 'failed') return null;
-    const hasLinkedMsg = messages.some((m) => m.taskId === latest.id);
-    return hasLinkedMsg ? null : latest;
-  }, [project, runningTask, messages]);
+    return lastMessageByTask.has(latest.id) ? null : latest;
+  }, [tasks, runningTask, lastMessageByTask]);
 
   const runningStatusLabel = useMemo(() => {
     if (!runningTask) return '';
@@ -127,31 +141,67 @@ export function MobileChatView({ projectId }: { projectId: string }) {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages.length, streamText, runningTask?.id]);
 
-  const handleSend = async (ev?: React.FormEvent) => {
-    ev?.preventDefault();
-    const text = input.trim();
-    if (!text || sending || !project) return;
+  const own = !project?.ownerUserId || project.ownerUserId === user?.id;
+  const retryKind = retryTask?.requestedMode || retryTask?.kind || 'auto';
+  // Only image editor batches reserve credits per image. Auto dispatch always uses one unit.
+  const retryQuantity = retryKind === 'image' ? Math.max(1, Math.min(4, retryTask?.imageBatch?.quantity || 1)) : 1;
+  const sendQuote = useCreditQuote('auto');
+  const retryQuote = useCreditQuote(retryKind, retryQuantity);
+  const blocked = (quote: typeof sendQuote) => quote.total == null || (own && (quote.insufficient || quote.dailyExceeded));
+  const busy = sending || Boolean(runningTask);
+  const canSend = !busy && !uploading && !retryTask && !!project && !!input.trim() && !blocked(sendQuote);
+  const canRetry = !busy && !!retryTask && !blocked(retryQuote);
+
+  const submit = async (retry: TaskItem | null) => {
+    if (locked.current || !project || !(retry ? canRetry : canSend)) return;
+    locked.current = true;
     setSending(true);
     setStreamText('');
     try {
-      await api.sendMessage(project.id, {
-        content: text,
-        conversationId: activeConvId,
-        mode: 'auto',
-        ...(attachedIds.length ? { assetIds: attachedIds } : {}),
-      });
-      clearInput();
-      setAttachedIds([]);
+      if (retry) {
+        // Retry mutates the original task without an idempotency key. Never replay a stale attempt.
+        const current = await api.getProject(projectId);
+        setProject(current);
+        const task = current.tasks.find((item) => item.id === retry.id);
+        setRetryTask(null);
+        if (task?.state !== 'failed' || task.updatedAt !== retry.updatedAt) {
+          notify({ tone: 'warning', title: '任务状态已更新，请核对结果后再操作' });
+          return;
+        }
+        await api.retryTask(projectId, retry.id);
+      } else {
+        const payload = {
+          content: input.trim(), conversationId: activeConvId, mode: 'auto',
+          assetIds: attachedIds, options: { sourceStudio: 'chat' },
+        };
+        const key = JSON.stringify(payload);
+        const requestId = pending.current.get(key) || crypto.randomUUID();
+        pending.current.set(key, requestId);
+        await api.sendMessage(projectId, { ...payload, requestId });
+        pending.current.delete(key);
+        if (chatInputRef.current?.value === input) clearInput();
+        setAttachedIds((ids) => ids.filter((id) => !attachedIds.includes(id)));
+      }
+      void refreshBilling();
       await loadProject();
     } catch (err) {
-      notify({ tone: 'error', title: '发送失败', description: (err as Error).message });
+      if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) {
+        setRetryTask(null);
+        notify({ tone: 'warning', title: '暂时无法确认提交结果', description: '请先核对对话和积分流水，避免重复提交。' });
+        void loadProject();
+        void refreshBilling();
+      } else {
+        notify({ tone: 'error', title: retry ? '重试失败' : '发送失败', description: (err as Error).message });
+      }
     } finally {
+      locked.current = false;
       setSending(false);
     }
   };
 
   const handleUploadImage = async (files: FileList | null) => {
-    if (!files?.length || !project) return;
+    if (!files?.length || !project || uploading) return;
+    setUploading(true);
     for (const f of Array.from(files).slice(0, 3)) {
       try {
         const up = await api.uploadAsset(project.id, f);
@@ -161,7 +211,14 @@ export function MobileChatView({ projectId }: { projectId: string }) {
         notify({ tone: 'error', title: '上传图片失败', description: (err as Error).message });
       }
     }
+    setUploading(false);
     await loadProject();
+  };
+
+  const openStudio = () => {
+    try { sessionStorage.setItem(`gdai:chat:active:${projectId}`, activeConvId); } catch {}
+    setStudioHandoff({ projectId, source: 'chat', target: 'chat', prompt: input, assetIds: attachedIds });
+    navigate(studioPath(projectId, 'chat'));
   };
 
   const [shareOpen, setShareOpen] = useState(false);
@@ -186,6 +243,7 @@ export function MobileChatView({ projectId }: { projectId: string }) {
           <span className="m-topbar-title">{project?.title || '极简对话'}</span>
         </div>
         <div className="m-topbar-actions">
+          <Button size="sm" disabled={uploading || sending} onClick={openStudio}>高级编辑</Button>
           <button type="button" className="m-icon-btn" aria-label="更多操作" onClick={() => setMenuOpen(true)}>
             <MoreHorizontal size={18} />
           </button>
@@ -196,7 +254,7 @@ export function MobileChatView({ projectId }: { projectId: string }) {
       <div ref={scrollRef} className="m-studio-scroll">
         {loading ? (
           <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--ink-muted)' }}>正在加载对话…</div>
-        ) : messages.length === 0 && !runningTask ? (
+        ) : messages.length === 0 && !runningTask && !orphanFailedTask ? (
           <div style={{ margin: 'auto', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '24px 12px' }}>
             <JellyMascotMark size={56} mood="happy" />
             <strong style={{ fontSize: '1.08rem' }}>和小果冻聊聊你的想法</strong>
@@ -210,7 +268,8 @@ export function MobileChatView({ projectId }: { projectId: string }) {
               const msgAssets = (msg.assetIds || [])
                 .map((aid) => project?.assets.find((a) => a.id === aid))
                 .filter(Boolean);
-              const linkedTask = msg.taskId ? project?.tasks.find((t) => t.id === msg.taskId) : null;
+              const linkedTask = msg.taskId && lastMessageByTask.get(msg.taskId) === msg.id
+                ? tasks.find((t) => t.id === msg.taskId) : null;
               return (
                 <div key={msg.id} className={`m-msg ${msg.role === 'user' ? 'is-user' : ''}`}>
                   <div className="m-bubble">
@@ -260,11 +319,15 @@ export function MobileChatView({ projectId }: { projectId: string }) {
                         <Mic size={13} /> 转配音
                       </button>
                     )}
-                    {linkedTask && linkedTask.state === 'failed' && (
+                    {linkedTask && linkedTask !== runningTask && (
+                      <CreditReceipt taskId={linkedTask.id} state={linkedTask.state} />
+                    )}
+                    {linkedTask?.state === 'failed' && (
                       <button
                         type="button"
                         style={{ color: 'var(--danger)' }}
-                        onClick={() => api.retryTask(projectId, linkedTask.id).then(loadProject)}
+                        disabled={busy}
+                        onClick={() => setRetryTask(linkedTask)}
                       >
                         <RefreshCw size={13} /> 重试
                       </button>
@@ -285,7 +348,10 @@ export function MobileChatView({ projectId }: { projectId: string }) {
                     <button
                       type="button"
                       className="m-stop-btn"
-                      onClick={() => api.stopTask(projectId, runningTask.id).then(loadProject)}
+                      disabled={runningTask.stopping}
+                      onClick={() => api.stopTask(projectId, runningTask.id).then(loadProject).catch((err) => {
+                        notify({ tone: 'error', title: '停止失败', description: (err as Error).message });
+                      })}
                     >
                       <Square size={11} aria-hidden="true" />
                       <span>停止</span>
@@ -293,6 +359,7 @@ export function MobileChatView({ projectId }: { projectId: string }) {
                   </div>
                   {streamText && <MarkdownView content={streamText} />}
                 </div>
+                <CreditReceipt taskId={runningTask.id} state={runningTask.state} className="ms-hint" />
               </div>
             )}
 
@@ -301,19 +368,21 @@ export function MobileChatView({ projectId }: { projectId: string }) {
                 <div className="m-bubble is-error">
                   <div className="m-thinking-row">
                     <span style={{ flex: 1, minWidth: 0, fontSize: '0.84rem', color: 'var(--danger)', fontWeight: 600, lineHeight: 1.45 }}>
-                      {orphanFailedTask.message || '本次回复未能完成，积分已自动退回'}
+                      {orphanFailedTask.message || '本次回复未能完成'}
                     </span>
                     <button
                       type="button"
                       className="m-stop-btn"
                       style={{ background: 'var(--bg-surface)', color: 'var(--brand)', border: '1px solid var(--brand-border)' }}
-                      onClick={() => api.retryTask(projectId, orphanFailedTask.id).then(loadProject)}
+                      disabled={busy}
+                      onClick={() => setRetryTask(orphanFailedTask)}
                     >
                       <RefreshCw size={12} aria-hidden="true" />
                       <span>重试</span>
                     </button>
                   </div>
                 </div>
+                <CreditReceipt taskId={orphanFailedTask.id} state={orphanFailedTask.state} className="ms-hint" />
               </div>
             )}
           </>
@@ -321,8 +390,13 @@ export function MobileChatView({ projectId }: { projectId: string }) {
       </div>
 
       {/* Bottom Docked Frosted Chat Composer */}
-      <form className="m-chat-dock" onSubmit={handleSend}>
+      <form className="m-chat-dock" onSubmit={(event) => { event.preventDefault(); void submit(null); }}>
         <div style={{ width: 'min(560px, 100%)', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="m-msg-bar" role="status">
+            <span>智能调度 · {own ? <CreditQuote kind="auto" /> : `${sendQuote.label} · 由项目所有者支付`}</span>
+            {sendQuote.total == null && <button type="button" onClick={refreshBilling}>重新报价</button>}
+            {uploading && <span>上传图片中…</span>}
+          </div>
           {attachedIds.length > 0 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {attachedIds.map((id) => (
@@ -344,7 +418,7 @@ export function MobileChatView({ projectId }: { projectId: string }) {
             <label className="m-icon-btn" title="上传手机图片" style={{ cursor: 'pointer', border: 0, background: 'transparent' }}>
               <Paperclip size={18} aria-hidden="true" />
               <span className="m-sr-only">上传手机图片</span>
-              <input type="file" accept="image/*" multiple hidden onChange={(e) => { handleUploadImage(e.target.files); e.currentTarget.value = ''; }} />
+              <input type="file" accept="image/*" multiple hidden disabled={uploading} onChange={(e) => { handleUploadImage(e.target.files); e.currentTarget.value = ''; }} />
             </label>
             <textarea
               ref={chatInputRef}
@@ -355,13 +429,34 @@ export function MobileChatView({ projectId }: { projectId: string }) {
               placeholder="发消息给小果冻…"
               aria-label="输入消息"
             />
-            <button type="submit" className="m-send-btn" aria-label="发送消息" disabled={!input.trim() || sending}>
+            <button type="submit" className="m-send-btn" aria-label="发送消息" disabled={!canSend}>
               {sending ? <Sparkles size={16} /> : <Send size={16} />}
             </button>
           </div>
         </div>
         <AiContentNotice />
       </form>
+
+      <MobileBottomSheet open={!!retryTask} onClose={() => { if (!sending) setRetryTask(null); }} title="确认重试">
+        {retryTask && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <strong>按原设置重试 · {creditKindName(retryKind)}{retryKind === 'image' && ` · ${retryQuantity} 张`}</strong>
+            <span className="ms-hint">上次任务 · <CreditReceipt taskId={retryTask.id} state={retryTask.state} /></span>
+            <div role="status">
+              本次重试 · {own
+                ? <CreditQuote kind={retryKind} quantity={retryQuantity} />
+                : `${retryQuote.label} · 由项目所有者支付`}
+              {retryQuote.total == null && <Button size="sm" onClick={refreshBilling}>重新报价</Button>}
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <Button disabled={sending} onClick={() => setRetryTask(null)}>取消</Button>
+              <Button variant="primary" style={{ flex: 1 }} disabled={!canRetry} onClick={() => void submit(retryTask)}>
+                {sending ? '正在核对任务…' : '确认重试'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </MobileBottomSheet>
 
       {/* More Actions Bottom Sheet */}
       <MobileBottomSheet open={menuOpen} onClose={() => setMenuOpen(false)} title="当前对话选项">

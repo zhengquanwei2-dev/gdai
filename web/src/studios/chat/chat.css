@@ -1,0 +1,23 @@
+.chat-jump { display: flex; justify-content: center; padding: 5px; }
+.chat-search, .chat-tools, .chat-price, .chat-citation { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.chat-search { margin: 8px 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-strong); padding: 0 10px; border-radius: var(--radius-sm); color: var(--ink-muted); }
+.chat-search:focus-within { border-color: var(--brand); }
+.chat-search input { flex: 1; min-width: 0; padding: 9px 0; background: none; border: none; color: var(--ink-primary); }
+.chat-history-results, .chat-resubmit { display: grid; gap: 10px; min-width: 0; }
+.chat-history-results { padding: 8px; overflow-y: auto; }
+.chat-history-results button, .chat-search button, .chat-tools button, .chat-transfers button, .chat-citation button { background: transparent; color: var(--ink-secondary); cursor: pointer; border: 0; padding: 7px; border-radius: 8px; display: inline-flex; align-items: center; gap: 5px; }
+.chat-history-results button { flex-direction: column; align-items: flex-start; text-align: left; overflow-wrap: anywhere; }
+.chat-history-results span { color: var(--ink-muted); font-size: .85rem; }
+.chat-history-results button:hover, .chat-tools button:hover, .chat-transfers button:hover { background: var(--bg-hover); color: var(--brand); }
+.chat-tools { flex-wrap: wrap; margin-top: 5px; gap: 3px; font-size: .84rem; }
+.chat-tools .chat-convert { color: var(--brand); background: var(--brand-soft); }
+.chat-transfers { display: grid; grid-template-columns: repeat(auto-fit,minmax(125px,1fr)); gap: 8px; }
+.chat-transfers button { border: 1px solid var(--border-hairline); padding: 12px; }
+.chat-reader { max-width: 44em; margin: auto; font-size: 1rem; line-height: 1.9; overflow-wrap: anywhere; }
+.chat-reader.is-large { font-size: 1.25rem; }
+.chat-citation, .chat-original { padding: 10px 14px; background: var(--bg-subtle); border-left: 3px solid var(--brand); line-height: 1.7; font-size: .92rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32dvh; overflow: auto; }
+.chat-citation { justify-content: space-between; }
+.chat-price { flex-wrap: wrap; justify-content: space-between; }
+.chat-limit { color: var(--danger); }
+.chat-transfer-text { margin: 10px 0; }
+@media (pointer: coarse) { .chat-tools button { min-height: 40px; min-width: 38px; justify-content: center; } }

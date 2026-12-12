@@ -22,6 +22,16 @@ import {
 
 const SPEECH_SEGMENT_COST = TASK_CREDIT_COSTS.speech;
 
+function speechUnitCost(ownerUserId) {
+  return ownerUserId && process.env.MOSHU_BILLING_ENFORCE !== '0' ? SPEECH_SEGMENT_COST : 0;
+}
+
+function checkSpeechQuote(input, total) {
+  if (input.quotedCredits !== undefined && total !== input.quotedCredits) {
+    fail('配音报价已变化，请重新核对本次积分。', 409);
+  }
+}
+
 db.exec(`CREATE TABLE IF NOT EXISTS speech_tasks(id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
 requestId TEXT NOT NULL,state TEXT NOT NULL,phase TEXT NOT NULL,message TEXT NOT NULL,params TEXT NOT NULL,assetId TEXT,createdAt TEXT NOT NULL,updatedAt TEXT NOT NULL,
 UNIQUE(projectId,requestId));
@@ -48,6 +58,7 @@ export function publicSpeechTask(task) {
     text:p.text, voiceId:p.voiceId, format:p.format, speed:p.speed, volume:p.volume, purpose:p.purpose,
     inputMode:p.inputMode||'literal',preview:!!p.preview,preparedText:p.preparation?.text||null,preparation:p.preparation||null,
     clarity:!!p.clarityVersion,audioProcessing:p.audioProcessing||null,
+    ...(Array.isArray(p.timestamps) ? { timestamps: p.timestamps } : {}),
     batchId:p.batchId||null,paragraphId:p.paragraphId||null,sourceHash:p.sourceHash||speechSourceHash(p),scriptVersion:p.scriptVersion||null,
     model:{providerId:p.selection.providerId,modelId:p.selection.modelId,name:p.providerName,revision:p.selection.revision},
     ...(!missing ? {audioUrl:'/api/projects/'+task.projectId+'/speech/'+task.id+'/audio'} : {}),
@@ -145,13 +156,14 @@ export function submitSpeech(projectId,input,internal = {}) {
   if(waiting>=30)fail('语音队列已有 30 段，请等部分完成后再添加',429);
   const ownerUserId = single('projects', projectId)?.ownerUserId || null;
   let ledgerHold = null;
-  if (!internal.parentTaskId && ownerUserId && process.env.MOSHU_BILLING_ENFORCE !== '0') {
+  if (!internal.parentTaskId) checkSpeechQuote(input, speechUnitCost(ownerUserId));
+  if (!internal.parentTaskId && speechUnitCost(ownerUserId)) {
     ledgerHold = reserveCredits({
       userId: ownerUserId,
       projectId,
       taskId,
       amount: SPEECH_SEGMENT_COST,
-      reason: '语音工坊单段配音',
+      reason: params.preview ? '语音工坊音色试音' : '语音工坊单段配音',
       idempotencyKey: `speech:${projectId}:${requestId}`,
       metadata: { studio: 'speech', purpose: params.purpose },
     });
@@ -214,39 +226,53 @@ export function listSpeechBatches(projectId) {
   return db.prepare('SELECT id FROM speech_batches WHERE projectId=? ORDER BY createdAt DESC,rowid DESC LIMIT 30').all(projectId)
     .map(({id})=>readSpeechBatch(projectId,id));
 }
+function prepareSpeechBatch(projectId, input) {
+  const document = checkedSpeechDraft(projectId, input);
+  if (!document.paragraphs.length) fail('请先添加配音段落');
+  const snapshot = captureModelSelection(projectId, input.modelSelection, 'speech');
+  const selection = snapshot.speech;
+  if (!selection) fail('请先选择语音模型', 422);
+  const inputs = document.paragraphs.map((paragraph) => {
+    const params = readTaskInput({ ...paragraph, format: input.format || 'mp3' }, selection, snapshot.chat);
+    const previous = paragraph.taskId && row(projectId, paragraph.taskId);
+    const reusable = previous?.state === 'done' && availableSpeechAsset(previous) &&
+      JSON.parse(previous.params).sourceHash === params.sourceHash;
+    return { paragraph, params, reusable };
+  });
+  const ownerUserId = single('projects', projectId)?.ownerUserId || null;
+  const unit = speechUnitCost(ownerUserId);
+  const reusedIds = inputs.filter((item) => item.reusable).map((item) => item.paragraph.id);
+  const count = inputs.length - reusedIds.length;
+  return { document, selection, inputs, ownerUserId, quote: { count, reusedIds, unit, total: count * unit } };
+}
+
 export function submitSpeechBatch(projectId,input) {
   projectDir(projectId);
   const requestId=input.requestId||id();
   if(typeof requestId!=='string'||requestId.length>160)fail('请求编号无效');
   const existing=db.prepare('SELECT id FROM speech_batches WHERE projectId=? AND requestId=?').get(projectId,requestId);
   if(existing)return readSpeechBatch(projectId,existing.id);
-  const document=checkedSpeechDraft(projectId,input);
-  if(!document.paragraphs.length)fail('请先添加配音段落');
-  const snapshot=captureModelSelection(projectId,input.modelSelection,'speech'),selection=snapshot.speech;
-  if(!selection)fail('请先选择语音模型',422);
+  const { document, selection, inputs, ownerUserId, quote } = prepareSpeechBatch(projectId, input);
+  checkSpeechQuote(input, quote.total);
   const batchId=id(),time=now(),version=Number(db.prepare('SELECT coalesce(max(version),0)+1 AS version FROM speech_batches WHERE projectId=?').get(projectId).version);
-  const inputs=document.paragraphs.map(paragraph=>({paragraph,params:readTaskInput({...paragraph,format:input.format||'mp3'},selection,snapshot.chat)}));
   const waiting=db.prepare("SELECT count(*) AS n FROM speech_tasks WHERE projectId=? AND state IN ('queued','running')").get(projectId).n;
-  if(waiting+inputs.length>200)fail('项目配音队列已满，请等部分完成后再添加',429);
-  const ownerUserId = single('projects', projectId)?.ownerUserId || null;
+  if(waiting+quote.count>200)fail('项目配音队列已满，请等部分完成后再添加',429);
   const queued=[];
   const heldLedgers=[];
   try {
     tx(()=>{
       db.prepare('INSERT INTO speech_batches VALUES(?,?,?,?,?,?,?,?)').run(batchId,projectId,requestId,version,
         String(input.title||'配音文案').slice(0,100),JSON.stringify({...document,format:input.format||'mp3',selection}),time,time);
-      inputs.forEach(({paragraph,params},position)=>{
+      inputs.forEach(({paragraph,params,reusable},position)=>{
         let taskId=paragraph.taskId;
-        const previous=taskId&&row(projectId,taskId);
-        const reusable=previous?.state==='done'&&availableSpeechAsset(previous)&&JSON.parse(previous.params).sourceHash===params.sourceHash;
         if(!reusable) {
           taskId=id();Object.assign(params,{batchId,paragraphId:paragraph.id,scriptVersion:version,speaker:paragraph.speaker});
-          if (ownerUserId && process.env.MOSHU_BILLING_ENFORCE !== '0') {
+          if (quote.unit) {
             const hold = reserveCredits({
               userId: ownerUserId,
               projectId,
               taskId,
-              amount: SPEECH_SEGMENT_COST,
+              amount: quote.unit,
               reason: `配音工坊批量合成（第 ${position + 1} 段）`,
               idempotencyKey: `speech-batch:${batchId}:${position}`,
               metadata: { studio: 'speech-batch', batchId, position },
@@ -497,7 +523,7 @@ export function stopSpeech(projectId,taskId) {
   } else if(task.state==='running')runs.get(taskId)?.controller.abort();
   return publicSpeechTask(row(projectId,taskId));
 }
-export function retrySpeech(projectId,taskId) {
+export function retrySpeech(projectId,taskId,input = {}) {
   const task=row(projectId,taskId);
   if(!['failed','stopped'].includes(task.state))fail('只有失败或已停止的语音可以重试',409);
   const p = JSON.parse(task.params);
@@ -507,6 +533,7 @@ export function retrySpeech(projectId,taskId) {
       : null;
     if (!prevLedger || prevLedger.status === 'released') {
       const ownerUserId = single('projects', projectId)?.ownerUserId || null;
+      checkSpeechQuote(input, speechUnitCost(ownerUserId));
       if (ownerUserId && process.env.MOSHU_BILLING_ENFORCE !== '0') {
         const hold = reserveCredits({
           userId: ownerUserId,
@@ -576,6 +603,14 @@ export async function handleSpeechApi(req,res,path,user = null) {
   }
   const preset=path.match(/^\/api\/speech-voice-presets\/([a-f\d-]{36})$/);
   if(preset&&req.method==='DELETE'){db.prepare('DELETE FROM speech_voice_presets WHERE id=?').run(preset[1]);json(res,{ok:true});return true;}
+  const quote = path.match(/^\/api\/projects\/([a-f\d-]{36})\/speech-quote$/);
+  if (quote && req.method === 'POST') {
+    if (user) assertProjectAccess(user, quote[1]);
+    projectDir(quote[1]);
+    const input = await body(req, 1024 * 1024);
+    json(res, prepareSpeechBatch(quote[1], input).quote);
+    return true;
+  }
   const batch=path.match(/^\/api\/projects\/([a-f\d-]{36})\/speech-batches(?:\/([a-f\d-]{36})(?:\/(stop|retry|export))?)?$/);
   if(batch) {
     const [,projectId,batchId,action]=batch;
@@ -624,7 +659,7 @@ export async function handleSpeechApi(req,res,path,user = null) {
   if(!taskId&&req.method==='POST'){json(res,submitSpeech(projectId,await body(req)),202);return true;}
   if(taskId&&!action&&req.method==='GET'){json(res,publicSpeechTask(row(projectId,taskId)));return true;}
   if(action==='stop'&&req.method==='POST'){json(res,stopSpeech(projectId,taskId));return true;}
-  if(action==='retry'&&req.method==='POST'){json(res,retrySpeech(projectId,taskId),202);return true;}
+  if(action==='retry'&&req.method==='POST'){json(res,retrySpeech(projectId,taskId,await body(req)),202);return true;}
   if(action==='audio'&&['GET','HEAD'].includes(req.method)){audioResponse(req,res,row(projectId,taskId));return true;}
   return false;
 }

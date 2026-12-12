@@ -22,6 +22,7 @@ import {
 import { api } from '../core/api';
 import { useProjects, useToast } from '../core/store';
 import { useRouter } from '../core/router';
+import { projectRoute, projectRouteLabel, useProjectLocations } from '../navigation/projectRoute';
 import type { ProjectSummary, RecoverySnapshot } from '../core/types';
 import {
   Badge,
@@ -39,6 +40,7 @@ import { orbPlay } from '../orb/orbBridge';
 
 export function ProjectsPage() {
   const { projects, projectsError, refreshProjects } = useProjects();
+  useProjectLocations();
   const { navigate } = useRouter();
   const { notify } = useToast();
 
@@ -83,7 +85,7 @@ export function ProjectsPage() {
         tone: 'success',
         title: `已复制项目「${cloned.title}」`,
         actionLabel: '打开新项目',
-        onAction: () => navigate({ page: 'studio', projectId: cloned.id, studio: 'chat' }),
+        onAction: () => navigate(projectRoute(cloned)),
       });
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
@@ -227,7 +229,7 @@ export function ProjectsPage() {
       setNewCategory('');
       setNewDesc('');
       notify({ tone: 'success', title: `已创建项目「${p.title}」` });
-      navigate({ page: 'studio', projectId: p.id, studio: 'chat' });
+      navigate(projectRoute(p));
     } catch (err) {
       notify({ tone: 'error', title: (err as Error).message });
     }
@@ -441,7 +443,7 @@ export function ProjectsPage() {
                     overflow: 'hidden',
                     cursor: 'pointer',
                   }}
-                  onClick={() => navigate(p.category==='全套出品'?{page:'produce',projectId:p.id}:{page:'studio',projectId:p.id,studio:'chat'})}
+                  onClick={() => navigate(projectRoute(p))}
                 >
                   {hasCover ? (
                     <img
@@ -510,7 +512,7 @@ export function ProjectsPage() {
                   <button
                     type="button"
                     style={{ textAlign: 'left', fontWeight: 750, fontSize: '0.98rem' }}
-                    onClick={() => navigate(p.category==='全套出品'?{page:'produce',projectId:p.id}:{page:'studio',projectId:p.id,studio:'chat'})}
+                    onClick={() => navigate(projectRoute(p))}
                   >
                     {p.title}
                   </button>
@@ -530,9 +532,9 @@ export function ProjectsPage() {
                       size="sm"
                       variant="secondary"
                       style={{ flex: 1 }}
-                      onClick={() => navigate(p.category==='全套出品'?{page:'produce',projectId:p.id}:{page:'studio',projectId:p.id,studio:'chat'})}
+                      onClick={() => navigate(projectRoute(p))}
                     >
-                      进入工作台 <ArrowRight size={14} />
+                      继续{projectRouteLabel(p)} <ArrowRight size={14} />
                     </Button>
                     <RowActionMenu
                       ariaLabel={`项目更多操作：${p.title}`}
@@ -617,7 +619,7 @@ export function ProjectsPage() {
                     <button
                       type="button"
                       style={{ fontWeight: 700, textAlign: 'left' }}
-                      onClick={() => navigate(p.category==='全套出品'?{page:'produce',projectId:p.id}:{page:'studio',projectId:p.id,studio:'chat'})}
+                      onClick={() => navigate(projectRoute(p))}
                     >
                       {p.title}
                     </button>
@@ -631,8 +633,8 @@ export function ProjectsPage() {
                   <td data-label="最近更新">{formatRelativeTime(p.updatedAt)}</td>
                   <td data-label="操作">
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <Button size="sm" variant="secondary" onClick={() => navigate(p.category==='全套出品'?{page:'produce',projectId:p.id}:{page:'studio',projectId:p.id,studio:'chat'})}>
-                        打开
+                      <Button size="sm" variant="secondary" onClick={() => navigate(projectRoute(p))}>
+                        继续{projectRouteLabel(p)}
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => openShare(p)}>
                         分享
@@ -666,11 +668,11 @@ export function ProjectsPage() {
                       type="button"
                       className="ms-card ms-card-interactive"
                       style={{ padding: 12, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 6 }}
-                      onClick={() => navigate(p.category==='全套出品'?{page:'produce',projectId:p.id}:{page:'studio',projectId:p.id,studio:'chat'})}
+                      onClick={() => navigate(projectRoute(p))}
                     >
                       <strong style={{ fontSize: '0.88rem' }}>{p.title}</strong>
                       <span className="ms-hint">
-                        {p.assetCount} 作品 · {formatRelativeTime(p.updatedAt)}
+                        {projectRouteLabel(p)} · {p.assetCount} 作品 · {formatRelativeTime(p.updatedAt)}
                       </span>
                     </button>
                   ))}

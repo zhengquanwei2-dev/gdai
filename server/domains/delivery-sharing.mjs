@@ -20,6 +20,14 @@ const assetMimes = new Set([
   'audio/mp4',
   'audio/webm',
   'audio/x-wav',
+  'audio/mp3',
+  'audio/flac',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/ogg',
+  'text/vtt',
+  'application/x-subrip',
   'text/plain',
   'text/markdown',
   'text/html',
@@ -43,6 +51,8 @@ const previewExtensions = new Set([
   '.wav',
   '.ogg',
   '.mp4',
+  '.webm',
+  '.vtt',
 ]);
 
 function initialize() {
@@ -101,6 +111,12 @@ function publicFiles(row, manifest, token) {
   }));
 }
 
+// Older delivery snapshots included both downloads and remixing.
+function sharePermissions(manifest) {
+  const license = manifest.license ?? 'assets';
+  return { license, canRemix: license !== 'display', canDownload: license === 'assets' };
+}
+
 function publicShareInfo(row) {
   return {
     id: row.id,
@@ -109,6 +125,7 @@ function publicShareInfo(row) {
     url: '/share/' + row.slug,
     title: row.title,
     scope: row.scope,
+    ...sharePermissions(row.manifestJson ? JSON.parse(row.manifestJson) : { license: 'display' }),
     hasPasscode: Boolean(row.passcodeHash),
     expiresAt: row.expiresAt,
     viewCount: row.viewCount,
@@ -139,6 +156,8 @@ function createShare(proj, user, input) {
     return { id, name: asset.name, mediaType, path: asset.path };
   });
   const scope = ['preview', 'readonly', 'delivery'].includes(input.scope) ? input.scope : 'preview';
+  const license = input.license ?? (scope === 'delivery' ? 'assets' : 'display');
+  if (!['display', 'remix', 'assets'].includes(license)) fail('请选择有效的分享权限', 422);
   const version = input.versionId
     ? getVersion(proj.id, input.versionId)
     : scope === 'preview' && !assets.length && proj.preview
@@ -173,6 +192,7 @@ function createShare(proj, user, input) {
     manifestJson: null,
   };
   const manifest = {
+    license,
     authorName: user.displayName || user.username || '果冻AI 创作者',
     assets: assets.map(({ id, name, mediaType }) => ({ id, name, mediaType })),
     htmlAssetId: assets.find((asset) => asset.mediaType === 'text/html')?.id || null,
@@ -287,6 +307,7 @@ export async function handleDeliveryShares(req, res, url, auth) {
       const files = publicFiles(row, manifest, token);
       const images = files.filter((asset) => asset.mime.startsWith('image/'));
       const audio = files.filter((asset) => asset.mime.startsWith('audio/'));
+      const videos = files.filter((asset) => asset.mime.startsWith('video/'));
       db.prepare('UPDATE project_shares SET viewCount=viewCount+1 WHERE id=?').run(row.id);
       json(res, {
         locked: false,
@@ -294,10 +315,12 @@ export async function handleDeliveryShares(req, res, url, auth) {
         files,
         images,
         audio,
+        videos,
         share: {
           slug,
           title: row.title,
           scope: row.scope,
+          ...sharePermissions(manifest),
           viewCount: row.viewCount + 1,
           createdAt: row.createdAt,
           expiresAt: row.expiresAt,
@@ -311,12 +334,14 @@ export async function handleDeliveryShares(req, res, url, auth) {
           files,
           images,
           audio,
+          videos,
         },
       });
       return true;
     }
     if (action === 'remix' && req.method === 'POST') {
       if (!auth?.user) fail('请先登录果冻AI 账号后再复刻项目', 401);
+      if (!sharePermissions(manifest).canRemix) fail('作者仅允许查看作品', 403);
       checkRateLimit(req, 'share-remix:' + slug, 15, 10 * 60 * 1000);
       if (!checkPasscode(row, (await body(req, 4096)).passcode)) fail('访问口令不正确', 403);
       json(res, cloneShare(row, manifest, auth.user), 201);
@@ -328,10 +353,15 @@ export async function handleDeliveryShares(req, res, url, auth) {
       const asset = manifest.assets.find(({ id }) => id === assetRoute[1]);
       if (!asset) fail('素材不存在', 404);
       if (!shareAccess(row, url.searchParams.get('access'))) fail('请先输入访问口令', 403);
-      const inline = /^(?:image|audio)\//.test(asset.mediaType);
+      const download = url.searchParams.has('download');
+      const { canDownload } = sharePermissions(manifest);
+      if (download && !canDownload) fail('作者未开放原文件下载', 403);
+      const inline = !download && /^(?:image|audio|video)\//.test(asset.mediaType);
+      if (!inline && !canDownload && req.headers['sec-fetch-mode'] === 'navigate')
+        fail('请在分享页预览作品', 403);
       sendFile(req, res, safeFile(join(snapshotRoot(row), 'assets'), asset.id), {
-        'Content-Type': inline ? asset.mediaType : 'application/octet-stream',
-        'Content-Disposition': namedFile(asset.name, inline ? 'inline' : 'attachment'),
+        'Content-Type': inline ? asset.mediaType : canDownload ? 'application/octet-stream' : 'text/plain; charset=utf-8',
+        'Content-Disposition': namedFile(asset.name, inline || !canDownload ? 'inline' : 'attachment'),
         'Content-Security-Policy': "default-src 'none'; sandbox",
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
@@ -379,7 +409,7 @@ export async function handleDeliveryShares(req, res, url, auth) {
           `style-src 'unsafe-inline' ${base}`,
           `img-src data: ${base}`,
           `font-src data: ${base}`,
-          `media-src data: ${base}`,
+          `media-src data: blob: ${base}`,
         ].join('; '),
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',

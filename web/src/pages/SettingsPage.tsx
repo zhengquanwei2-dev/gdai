@@ -13,7 +13,6 @@ import {
   Sliders,
   Sparkles,
   User as UserIcon,
-  Volume2,
 } from 'lucide-react';
 import { api } from '../core/api';
 import { PolicyLinks } from '../ui/PolicyLinks';
@@ -31,10 +30,14 @@ import {
 } from '../ui/Primitives';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
-import { CloverStarLoader } from '../ui/CloverStarLoader';
-import { orbPlay, orbSetMouth, orbStartWaiting, orbWhisper } from '../orb/orbBridge';
-import { useOrbPrefs, type OrbActivityLevel } from '../orb/orbPrefs';
-import type { OrbActionId, OrbMouthStyle } from '../orb/orbTypes';
+import { OrbPreferencesPanel } from '../orb/OrbPreferencesPanel';
+
+const settingsTabs = ['account', 'appearance', 'mascot', 'byok', 'security'] as const;
+type SettingsTab = typeof settingsTabs[number];
+
+function settingsTab(section: string): SettingsTab {
+  return settingsTabs.find(value => value === section) ?? 'account';
+}
 
 const ACCENT_OPTIONS: Array<{ id: AccentPalette; name: string; swatch: string; desc: string }> = [
   { id: 'celadon', name: '宋瓷青绿', swatch: '#0c6b53', desc: '默认东方雅瓷' },
@@ -72,21 +75,15 @@ export function SettingsPage({
     accent,
     fontScale,
     motionPref,
-    soundEnabled,
     setTheme,
     setAccent,
     setFontScale,
     setMotionPref,
-    setSoundEnabled,
   } = useTheme();
   const { locale, setLocale } = useI18n();
   const { navigate } = useRouter();
   const { notify } = useToast();
-  const [orbPrefs, setOrbPrefs] = useOrbPrefs();
-  const [loaderPreviewSize, setLoaderPreviewSize] = useState<'sm' | 'md' | 'lg'>('lg');
-
-  const validTab = ['account', 'appearance', 'byok', 'security'].includes(section) ? section : 'account';
-  const [tab, setTab] = useState<'account' | 'appearance' | 'byok' | 'security'>(validTab as 'account' | 'appearance' | 'byok' | 'security');
+  const [tab, setTab] = useState<SettingsTab>(() => settingsTab(section));
 
   // Personal BYOK state
   const [byokMeta, setByokMeta] = useState<ByokResponse | null>(null);
@@ -128,7 +125,7 @@ export function SettingsPage({
   const [sessions, setSessions] = useState<SessionItem[]>([]);
 
   useEffect(() => {
-    setTab((['account', 'appearance', 'byok', 'security'].includes(section) ? section : 'account') as 'account' | 'appearance' | 'byok' | 'security');
+    setTab(settingsTab(section));
   }, [section]);
 
   useEffect(() => {
@@ -208,7 +205,7 @@ export function SettingsPage({
     <div className="ms-page">
       <div className="ms-page-head">
         <div className="ms-page-title-lockup">
-          {tab !== 'appearance' && (
+          {tab !== 'appearance' && tab !== 'mascot' && (
             <InlineOrbAvatar size={68} elevated initialAction="wink" clickAction="sparkle" openQuickChat label="偏好设置 AI 助手" />
           )}
           <div>
@@ -233,6 +230,7 @@ export function SettingsPage({
         options={[
           { value: 'account', label: '个人资料', icon: <UserIcon size={14} /> },
           { value: 'appearance', label: '外观与无障碍', icon: <Palette size={14} /> },
+          { value: 'mascot', label: '小果冻', icon: <Sparkles size={14} /> },
           { value: 'byok', label: 'AI 接口与模型', icon: <KeyRound size={14} /> },
           { value: 'security', label: '安全与设备', icon: <Shield size={14} /> },
         ]}
@@ -372,7 +370,7 @@ export function SettingsPage({
             </div>
 
             <div className="ms-field">
-              <span className="ms-label">东方品牌强调色（5 套 WCAG AA 高对比色板）</span>
+              <span className="ms-label">品牌强调色</span>
               <div className="ms-accent-grid">
                 {ACCENT_OPTIONS.map((opt) => {
                   const active = accent === opt.id;
@@ -441,17 +439,14 @@ export function SettingsPage({
               onCheckedChange={(v) => syncAppearance({ reducedMotion: v ? 'reduced' : 'system' })}
             />
 
-            <Switch
-              label="陶瓷微音效反馈"
-              description="切换主题、色板与完成创作里程碑时触发柔和的微音反馈。"
-              checked={soundEnabled}
-              onCheckedChange={(v) => setSoundEnabled(v)}
-            />
+            <Button onClick={() => navigate({ page: 'settings', section: 'mascot' })}>
+              <Sparkles size={15} /> 小果冻形象与声音
+            </Button>
 
             <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-hairline)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div>
-                <strong style={{ fontSize: '0.9rem' }}>新手双轨引导</strong>
-                <div className="ms-hint">重新体验 30 秒速览与 5 步聚光灯零额度演练</div>
+                <strong style={{ fontSize: '0.9rem' }}>新手引导</strong>
+                <div className="ms-hint">查看快速介绍和创作流程指南</div>
               </div>
               <Button variant="secondary" onClick={onReplayOnboarding}>
                 <Compass size={15} /> 重新打开新手引导
@@ -465,12 +460,8 @@ export function SettingsPage({
               <Badge tone="brand">
                 <Sparkles size={12} /> 视觉主题实时预览
               </Badge>
-              <span className="ms-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Volume2 size={13} /> {soundEnabled ? '音效已开启' : '静音模式'}
-              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <InlineOrbAvatar size={88} elevated initialAction="sparkle" clickAction="celebrate" label="主题预览 AI 形象" />
               <div>
                 <strong style={{ fontSize: '0.96rem', display: 'block' }}>
                   {ACCENT_OPTIONS.find((a) => a.id === accent)?.name || '宋瓷青绿'}
@@ -480,12 +471,8 @@ export function SettingsPage({
             </div>
             <div className="ms-card" style={{ padding: 12, background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <Button size="sm" variant="primary" onClick={() => notify({ tone: 'success', title: '当前色板对比度通过 WCAG AA 校验' })}>
-                  主操作按钮
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => notify({ tone: 'info', title: '次级操作按钮样式预览' })}>
-                  次级按钮
-                </Button>
+                <span className="ms-btn ms-btn-sm ms-btn-primary" style={{ cursor: 'default' }}>主操作按钮</span>
+                <span className="ms-btn ms-btn-sm ms-btn-secondary" style={{ cursor: 'default' }}>次级按钮</span>
                 <Badge tone="brand">品牌标签</Badge>
               </div>
               <div className="ms-progress">
@@ -493,148 +480,13 @@ export function SettingsPage({
               </div>
             </div>
 
-            {/* OrbAvatar Expression & Personalization Studio */}
-            <div className="ms-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: '0.88rem' }}>AI 形象个性与表情试演</strong>
-                <span className="ms-hint" style={{ fontSize: '0.75rem' }}>实时同步全站</span>
-              </div>
-
-              <div className="ms-field">
-                <span className="ms-hint" style={{ fontSize: '0.76rem' }}>嘴型风格</span>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(
-                    [
-                      ['minimal', '极简微弧'],
-                      ['cute', '灵动可爱'],
-                      ['wave', '声波律动'],
-                      ['none', '纯净无嘴'],
-                    ] as Array<[OrbMouthStyle, string]>
-                  ).map(([m, label]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`ms-chip ${orbPrefs.mouth === m ? 'is-active' : ''}`}
-                      aria-pressed={orbPrefs.mouth === m}
-                      onClick={() => {
-                        setOrbPrefs({ mouth: m });
-                        orbSetMouth(m);
-                        orbPlay('wink');
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="ms-field">
-                <span className="ms-hint" style={{ fontSize: '0.76rem' }}>主动表情活跃度</span>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(
-                    [
-                      ['lively', '灵动'],
-                      ['calm', '克制'],
-                      ['quiet', '安静'],
-                    ] as Array<[OrbActivityLevel, string]>
-                  ).map(([lvl, label]) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      className={`ms-chip ${orbPrefs.activity === lvl ? 'is-active' : ''}`}
-                      aria-pressed={orbPrefs.activity === lvl}
-                      onClick={() => {
-                        setOrbPrefs({ activity: lvl });
-                        orbPlay(lvl === 'lively' ? 'bounce' : lvl === 'calm' ? 'affirm' : 'bow');
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <Switch
-                label="轻量微语短句提示"
-                description="在连点彩蛋、唤醒或任务里程碑时浮现 2 秒短句，不常驻不遮挡。"
-                checked={orbPrefs.whispers}
-                onCheckedChange={(v) => setOrbPrefs({ whispers: v })}
-              />
-
-              <div className="ms-field">
-                <span className="ms-hint" style={{ fontSize: '0.76rem' }}>一键试演星瓣果冻标志动效</span>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(
-                    [
-                      ['paint', '挥毫绘画', '挥毫作画中～'],
-                      ['code', '专注编程', '全速写代码中…'],
-                      ['mail', '飞鸽发信', '消息已飞出！'],
-                      ['notify', '铃铛提醒', '叮咚，有新提醒～'],
-                      ['search', '放大检索', '仔细找一找…'],
-                      ['upload', '云端传输', '极速同步云端！'],
-                      ['wink', '俏皮眨眼', '嗨～'],
-                      ['sparkle', '灵光一闪', '有新灵感！'],
-                      ['magic', '时空跃迁', '星环启动！'],
-                      ['music', '律动派对', '跟着节奏～'],
-                      ['cool', '墨镜大佬', '稳稳拿捏'],
-                      ['celebrate', '烟花盛典', '太棒啦！'],
-                      ['love', '心动比心', '灵感满满'],
-                      ['laugh', '捧腹大笑', '哈哈哈～'],
-                      ['curious', '歪头疑惑', '嗯？这是什么'],
-                      ['shy', '害羞躲闪', '别老看我 ///'],
-                      ['sneeze', '打个喷嚏', '阿嚏！'],
-                      ['waiting-bloom', '繁花推演', '推演中…'],
-                    ] as Array<[OrbActionId, string, string]>
-                  ).map(([act, label, note]) => (
-                    <button
-                      key={act}
-                      type="button"
-                      className="ms-chip"
-                      onClick={() => {
-                        if (act === 'waiting-bloom') orbStartWaiting('bloom');
-                        else orbPlay(act);
-                        orbWhisper(note, 1800);
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="ms-field">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="ms-hint" style={{ fontSize: '0.76rem' }}>星瓣跃动加载动效预览（轻点触发翻滚彩蛋）</span>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    {([['sm', '小'], ['md', '中'], ['lg', '大']] as Array<['sm' | 'md' | 'lg', string]>).map(([sz, txt]) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`ms-chip ${loaderPreviewSize === sz ? 'is-active' : ''}`}
-                        onClick={() => setLoaderPreviewSize(sz)}
-                        aria-pressed={loaderPreviewSize === sz}
-                      >
-                        {txt}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div
-                  className="ms-card"
-                  style={{
-                    padding: '22px 16px',
-                    background: 'var(--bg-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    minHeight: 164,
-                  }}
-                >
-                  <CloverStarLoader size={loaderPreviewSize} scene="image" />
-                </div>
-              </div>
-            </div>
           </div>
+        </div>
+      )}
+
+      {tab === 'mascot' && (
+        <div className="ms-card ms-card-pad gd-orb-settings-page">
+          <OrbPreferencesPanel />
         </div>
       )}
 

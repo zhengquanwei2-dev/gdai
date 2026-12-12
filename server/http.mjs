@@ -19,6 +19,11 @@ export const mime = {
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.ogv': 'video/ogg',
+  '.vtt': 'text/vtt',
+  '.srt': 'application/x-subrip',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
@@ -107,6 +112,28 @@ export function sendFile(req, res, file, headers = {}) {
     ETag: etag,
     ...headers,
   };
+  if (/^(?:video|audio)\//.test(responseHeaders['Content-Type'])) {
+    responseHeaders['Accept-Ranges'] = 'bytes';
+    const range = /^bytes=(\d*)-(\d*)$/i.exec(req.headers.range || '');
+    if (range && (range[1] || range[2]) && (!req.headers['if-range'] || req.headers['if-range'] === etag)) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(stat.size - 1, Number(range[2])) : stat.size - 1;
+      if (start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+        return res.end();
+      }
+      res.writeHead(206, {
+        ...responseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Content-Length': end - start + 1,
+      });
+      if (req.method === 'HEAD') return res.end();
+      const stream = createReadStream(file, { start, end }).on('error', () => res.destroy());
+      res.on('close', () => stream.destroy());
+      stream.pipe(res);
+      return;
+    }
+  }
   if (useBr) {
     responseHeaders['Content-Encoding'] = 'br';
     responseHeaders['Vary'] = 'Accept-Encoding';

@@ -1,294 +1,157 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { api } from '../core/api';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazyWithRetry } from '../core/lazyWithRetry';
 import { useRouter } from '../core/router';
-import {
-  useActiveTasks,
-  useAuth,
-  useCapabilities,
-  useProjects,
-  useTheme,
-} from '../core/store';
-import {
-  hasInlineOrb,
-  loadOrbAvatarSdk,
-  registerOrbInstance,
-  unregisterOrbInstance,
-} from './orbBridge';
-import { getOrbPrefs, subscribeOrbPrefs } from './orbPrefs';
-import type { OrbAgentBridge, OrbAvatarInstance, OrbChatReply } from './orbTypes';
+import { useAuth } from '../core/store';
+import { studioLabels } from '../navigation/projectRoute';
+import { OrbFigure, useOrbSdk } from './OrbFigure';
+import { hasInlineOrb, orbOpenQuickChat, orbPlay, type InlineOrbElement } from './orbBridge';
+import { allowsOrbCue, resetOrbFeedback, subscribeOrbCues, type OrbCue } from './orbFeedback';
+import { isOrbPaused } from './orbMotion';
+import { getOrbPrefs, useOrbPrefs } from './orbPrefs';
+import './orbHost.css';
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
+const OrbQuickChat = lazyWithRetry(() => import('./OrbQuickChat'));
+const avoid = 'button, a[href], input, textarea, select, [tabindex="0"], [role="button"], [contenteditable="true"], .ms-toast, .gdai-audio-player, video, canvas, iframe';
+const diameter = 56;
+
+// Check the whole footprint, including during scroll and after a studio loads.
+// A busy screen can omit the decorative reminder without losing its task toast.
+function positionCue(button: HTMLButtonElement) {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const rects = Array.from(document.querySelectorAll(avoid))
+    .filter(el => el !== button && !button.contains(el))
+    .map(el => el.getBoundingClientRect())
+    .filter(r => r.width > 0 && r.height > 0);
+  for (const y of [height - 162, 76, height / 2 - diameter / 2]) {
+    for (const x of [width - diameter - 20, 20]) {
+      if (x < 8 || y < 8 || y + diameter > height - 8) continue;
+      if (rects.some(r => x < r.right + 8 && x + diameter + 8 > r.left &&
+        y < r.bottom + 8 && y + diameter + 8 > r.top)) continue;
+      button.style.left = x + 'px';
+      button.style.top = y + 'px';
+      button.dataset.edge = x === 20 ? 'left' : 'right';
+      button.style.visibility = 'visible';
+      const bubble = button.querySelector<HTMLElement>('[role="status"]');
+      if (bubble) {
+        const b = bubble.getBoundingClientRect();
+        bubble.style.visibility = rects.some(r => r.right > b.left && r.left < b.right &&
+          r.bottom > b.top && r.top < b.bottom) ? 'hidden' : 'visible';
+      }
+      return;
+    }
+  }
+  button.style.visibility = 'hidden';
+  button.querySelector<HTMLElement>('[role="status"]')?.style.removeProperty('visibility');
 }
 
-/**
- * Mounts the zero-dependency Shadow DOM OrbAvatar 3D Obsidian sphere widget.
- * - Idempotent across React 19 StrictMode and Vite HMR (always 1 widget max, cleaned up on unmount)
- * - Connects built-in frosted-glass quick chat directly to Moshu Studio's real AI chat task API
- * - Syncs theme (Porcelain Light / Obsidian Dark) and global task lifecycle via bot.connectAgent()
- */
-export function OrbAvatarHost() {
-  const { user } = useAuth();
-  const { resolvedTheme } = useTheme();
-  const { route } = useRouter();
-  const { projects, refreshProjects } = useProjects();
-  const { capabilitiesHealth } = useCapabilities();
-  const { refreshTasks } = useActiveTasks();
+function FloatingCue({ cue, onDismiss }: { cue: OrbCue; onDismiss: () => void }) {
+  const [prefs] = useOrbPrefs();
+  const button = useRef<HTMLButtonElement>(null);
+  const face = useRef<InlineOrbElement>(null);
+  const ready = useOrbSdk();
 
-  const botRef = useRef<OrbAvatarInstance | null>(null);
-  const agentRef = useRef<OrbAgentBridge | null>(null);
-  const routeRef = useRef(route);
-  routeRef.current = route;
-  const projectsRef = useRef(projects);
-  projectsRef.current = projects;
-  const capRef = useRef(capabilitiesHealth);
-  capRef.current = capabilitiesHealth;
-  const themeRef = useRef(resolvedTheme);
-  themeRef.current = resolvedTheme;
-
-  // Quick-chat adapter connected to Moshu Studio's real AI message & streaming task backend
-  const handleQuickChat = useCallback(
-    async (rawText: string): Promise<OrbChatReply> => {
-      const bot = botRef.current;
-      const agent = agentRef.current;
-      const safeSet = (state: string) => {
-        try {
-          agent?.set(state);
-        } catch {}
-      };
-      const safeFeed = (chunk: string) => {
-        if (!chunk) return;
-        try {
-          agent?.feed(chunk);
-        } catch {}
-      };
-
-      try {
-        const text = String(rawText || '').trim();
-        if (!text) {
-          return { text: '请输入你想聊的内容或创作需求。', action: 'think', speak: false };
-        }
-
-        if (capRef.current !== null && !capRef.current.chatReady) {
-          safeSet('error');
-          return {
-            text: '当前尚未配置 AI 对话模型密钥。请前往「偏好设置 → 个人 API Key（BYOK）」或联系管理员在「运营后台 → 模型中心」完成配置后再试。',
-            action: 'refuse',
-            speak: false,
-          };
-        }
-
-        // 1. Resolve target project: active studio project, existing quick-chat project, or create one
-        let targetProjectId =
-          routeRef.current.page === 'studio' ? routeRef.current.projectId : '';
-
-        if (!targetProjectId) {
-          const list = projectsRef.current;
-          const dedicated = list.find((p) => p.title === '快捷对话助手' && !p.archived);
-          const fallback = list.find((p) => !p.archived) || list[0];
-          if (dedicated) {
-            targetProjectId = dedicated.id;
-          } else if (fallback) {
-            targetProjectId = fallback.id;
-          } else {
-            const created = await api.createProject({
-              title: '快捷对话助手',
-              category: '默认分类',
-              description: '由悬浮 AI 助手快捷对话自动创建',
-            });
-            targetProjectId = created.id;
-            refreshProjects().catch(() => {});
-          }
-        }
-
-        // 2. Enter waiting/thinking state
-        if (agent) {
-          safeSet('thinking');
-        } else {
-          try {
-            bot?.startWaiting('bloom');
-          } catch {}
-        }
-
-        // 3. Dispatch real AI chat task
-        const task = await api.sendMessage(targetProjectId, {
-          content: text,
-          mode: 'chat',
-          options: { sourceStudio: 'orb-quick-chat' },
-        });
-        refreshTasks().catch(() => {});
-
-        // 4. Stream incremental task.partial chunks into agent.feed() until terminal state
-        let fedLength = 0;
-        let lastToolNotified = false;
-        const deadline = Date.now() + 75_000;
-
-        while (Date.now() < deadline) {
-          await sleep(650);
-          const detail = await api.getProject(targetProjectId, { messageLimit: 24 });
-          const curTask = (detail.tasks || []).find((t) => t.id === task.id);
-
-          if (curTask?.partial && curTask.partial.length > fedLength) {
-            const delta = curTask.partial.slice(fedLength);
-            fedLength = curTask.partial.length;
-            safeFeed(delta);
-          }
-
-          if (
-            curTask &&
-            !lastToolNotified &&
-            (curTask.steps || []).some((s) => /工具|检索|代码|生图|tool/i.test(s.label || ''))
-          ) {
-            lastToolNotified = true;
-            safeSet('tool');
-          }
-
-          if (!curTask) continue;
-
-          if (curTask.state === 'done') {
-            const replyMsg = (detail.messages || []).find(
-              (m) => m.taskId === task.id && m.role === 'assistant',
-            );
-            const finalText = (replyMsg?.content || curTask.partial || '已完成处理。').trim();
-            if (finalText.length > fedLength) {
-              safeFeed(finalText.slice(fedLength));
-            }
-            safeSet('done');
-            refreshTasks().catch(() => {});
-            return {
-              text: finalText,
-              action: 'success',
-              speak: false,
-            };
-          }
-
-          if (['failed', 'stopped', 'uncertain', 'interrupted'].includes(curTask.state)) {
-            safeSet('error');
-            refreshTasks().catch(() => {});
-            return {
-              text: curTask.message || '本次回复未能完成（预占积分已自动退回），请检查模型配置后重试。',
-              action: 'refuse',
-              speak: false,
-            };
-          }
-        }
-
-        safeSet('done');
-        return {
-          text: '任务仍在后台持续生成中，你可以打开右上角「任务」抽屉或进入项目对话页查看完整进度。',
-          action: 'observe',
-          speak: false,
-        };
-      } catch (err) {
-        safeSet('error');
-        const msg = err instanceof Error ? err.message : '请求失败，请稍后重试';
-        return {
-          text: `对话暂不可用：${msg}`,
-          action: 'refuse',
-          speak: false,
-        };
+  useLayoutEffect(() => {
+    const el = button.current;
+    if (!el) return;
+    function update() {
+      if (!el) return;
+      if (hasInlineOrb() || document.querySelector('[role="dialog"]:not([data-state="closed"]), dialog[open]') ||
+        (cue.occasion !== 'poke' && isOrbPaused())) {
+        onDismiss();
+        return;
       }
-    },
-    [refreshProjects, refreshTasks],
-  );
-
-  // Mount OrbAvatar idempotently when authenticated; destroy cleanly on unmount/HMR/StrictMode
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    let localBot: OrbAvatarInstance | null = null;
-    let localAgent: OrbAgentBridge | null = null;
-    let collapseTimer: number | null = null;
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
-
-    loadOrbAvatarSdk()
-      .then((sdk) => {
-        if (cancelled) return;
-        const bot = sdk.mount({
-          avatar: 'clover',
-          preset: 'clover-ink',
-          view: '3d',
-          roundness: 100,
-          rimEdge: true,
-          antenna: false,
-          size: 92,
-          position: 'bottom-right',
-          offsetX: isMobile ? 16 : 24,
-          offsetY: isMobile ? 76 : 24,
-          rememberPosition: !isMobile,
-          theme: themeRef.current,
-          draggable: true,
-          collapsible: true,
-          chat: true,
-          chatTitle: '小果冻 · AI 助手',
-          greeting: '嗨！需要我帮你做些什么吗？',
-          onSendMessage: handleQuickChat,
-        });
-        const agent = bot.connectAgent();
-        localBot = bot;
-        localAgent = agent;
-        botRef.current = bot;
-        agentRef.current = agent;
-        registerOrbInstance(bot, agent);
-
-        // Hide corner floating widget whenever the page already presents a prominent inline AI avatar
-        if (isMobile || hasInlineOrb()) {
-          const doHide = () => {
-            if (!cancelled) {
-              try {
-                bot.hide();
-              } catch {}
-            }
-          };
-          doHide();
-          window.requestAnimationFrame(doHide);
-          collapseTimer = window.setTimeout(doHide, 220);
-        } else {
-          try {
-            bot.play('wink');
-          } catch {}
-        }
-      })
-      .catch(() => {
-        // Silent graceful degradation if external CDN is temporarily unreachable
+      positionCue(el);
+    }
+    update();
+    const timeout = window.setTimeout(onDismiss, 3800);
+    const timer = window.setInterval(update, 400);
+    let frame = 0;
+    const relocate = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        update();
       });
-
-    return () => {
-      cancelled = true;
-      if (collapseTimer !== null) window.clearTimeout(collapseTimer);
-      if (localAgent) {
-        try {
-          localAgent.disconnect?.();
-        } catch {}
-      }
-      if (localBot) {
-        unregisterOrbInstance(localBot);
-        try {
-          localBot.destroy();
-        } catch {}
-      }
-      if (botRef.current === localBot) {
-        botRef.current = null;
-        agentRef.current = null;
-      }
     };
-  }, [user?.id, handleQuickChat]);
+    const dismiss = () => onDismiss();
+    document.addEventListener('input', dismiss, true);
+    document.addEventListener('visibilitychange', dismiss);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('scroll', relocate, true);
+    return () => {
+      window.clearTimeout(timeout);
+      window.clearInterval(timer);
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('input', dismiss, true);
+      document.removeEventListener('visibilitychange', dismiss);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('scroll', relocate, true);
+    };
+  }, [cue, onDismiss]);
 
-  // Live theme parity (Porcelain Light / Obsidian Dark)
   useEffect(() => {
-    try {
-      botRef.current?.setTheme(resolvedTheme);
-    } catch {}
-  }, [resolvedTheme]);
+    if (ready) face.current?.play?.(cue.action);
+  }, [ready, cue]);
 
-  // Live mouth style parity with Settings -> Appearance
+  return (
+    <button ref={button} type="button" className="gd-orb-cue" data-orb-widget="1"
+      data-occasion={cue.occasion} aria-label="打开小果冻快捷对话" title="打开小果冻快捷对话"
+      onClick={orbOpenQuickChat}>
+      <OrbFigure size={diameter} ready={ready} elementRef={face} />
+      {prefs.whispers && <span role="status">{cue.text}</span>}
+    </button>
+  );
+}
+
+export function OrbAvatarHost() {
+  const { user, booting } = useAuth();
+  const { route } = useRouter();
+  const [prefs] = useOrbPrefs();
+  const [cue, setCue] = useState<OrbCue | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const userId = user?.id;
+  const studio = route.page === 'studio' ? route.studio : null;
+  const projectId = route.page === 'studio' || route.page === 'produce' ? route.projectId : null;
+  const dismiss = useCallback(() => setCue(null), []);
+
+  useLayoutEffect(() => () => resetOrbFeedback(), [userId]);
   useEffect(() => {
-    return subscribeOrbPrefs((next) => {
-      try {
-        botRef.current?.setMouth(next.mouth);
-      } catch {}
-    });
-  }, []);
+    if (cue && !allowsOrbCue(prefs.appearanceFrequency, cue.occasion)) dismiss();
+  }, [cue, prefs.appearanceFrequency, dismiss]);
 
-  return null;
+  useLayoutEffect(() => {
+    setCue(null);
+    setChatOpen(false);
+    if (booting || !userId || ['auth', 'policy', 'share'].includes(route.page)) return;
+
+    function show(next: OrbCue) {
+      if (next.occasion === 'chat') {
+        setCue(null);
+        setChatOpen(true);
+        return;
+      }
+      if (!allowsOrbCue(getOrbPrefs().appearanceFrequency, next.occasion)) return;
+      if (next.occasion !== 'poke' && isOrbPaused()) return;
+      if (route.page === 'home' || hasInlineOrb()) {
+        if (next.occasion === 'complete' || next.occasion === 'attention') orbPlay(next.action);
+        return;
+      }
+      // Keep a failure visible if other members of the same batch finish.
+      setCue(current => current?.occasion === 'attention' && next.occasion !== 'poke' ? current : next);
+    }
+    if (studio) {
+      show({ occasion: 'studio', action: 'wink', text: '已进入' + studioLabels[studio] + '工作室' });
+    }
+    return subscribeOrbCues(show);
+  }, [userId, booting, route.page, projectId, studio]);
+
+  if (booting || !userId) return null;
+  if (chatOpen) {
+    return <Suspense fallback={null}>
+      <OrbQuickChat key={userId} onClose={() => { setChatOpen(false); setCue(null); }} />
+    </Suspense>;
+  }
+  if (!cue || !allowsOrbCue(prefs.appearanceFrequency, cue.occasion) || route.page === 'home') return null;
+  return <FloatingCue cue={cue} onDismiss={dismiss} />;
 }

@@ -1,818 +1,424 @@
-import { RecoveryPanel } from '../ui/RecoveryPanel';
-import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sparkles, Layers, Code2, Mic, Sun, Workflow } from 'lucide-react';
-import { api } from '../core/api';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, Eye, EyeOff, Moon, Sun } from 'lucide-react';
 import legalVersions from '../../../public/legal-versions.json';
+import { api } from '../core/api';
+import { parseLocation, routeToPath, useRouter, type AppRoute } from '../core/router';
 import { useAuth, useProjects, useTheme, useToast } from '../core/store';
-import { useRouter } from '../core/router';
-import { useHumanChallenge } from '../core/useHumanChallenge';
 import type { StudioKind } from '../core/types';
-import { Badge, Button, SegmentedTabs } from '../ui/Primitives';
-import { Modal } from '../ui/Modal';
+import { useHumanChallenge } from '../core/useHumanChallenge';
+import { MobileBottomSheet } from '../mobile/MobileBottomSheet';
+import { projectRoute, studioLabels } from '../navigation/projectRoute';
+import { readQuickDraft } from '../production/quickDraft';
 import { HumanChallengeField } from '../ui/HumanChallengeField';
+import { Modal } from '../ui/Modal';
 import { PolicyLinks } from '../ui/PolicyLinks';
-import { EqualizerBars } from '../ui/InteractiveFX';
-import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
+import { Button, SegmentedTabs } from '../ui/Primitives';
+import { RecoveryPanel } from '../ui/RecoveryPanel';
+import './auth.css';
 
-const AUTH_DEMOS = [
-  {
-    id: 'code' as const,
-    label: '网页 IDE',
-    icon: <Code2 size={14} />,
-    title: '在线网页编程 + 多端安全实时预览',
-    desc: '支持分屏实时代码对比、一键排版、多设备预览与独立单页 HTML 导出。',
-  },
-  {
-    id: 'image' as const,
-    label: '图像暗房',
-    icon: <Layers size={14} />,
-    title: '智能遮罩重绘 · 胶片调色 · 海报排版',
-    desc: '内置 6 套胶片滤镜、前后拉幕对比滑块、主色卡自动提取与宋瓷印章画框。',
-  },
-  {
-    id: 'speech' as const,
-    label: '配音台',
-    icon: <Mic size={14} />,
-    title: '多角色分轨导演台与可视化音频波形',
-    desc: '比例化时间轴、导演情绪标记、即时试听、字幕导出与多轨音频混音。',
-  },
-  {
-    id: 'workflow' as const,
-    label: '工作流',
-    icon: <Workflow size={14} />,
-    title: '可视化节点连线画布 + 极简表单双模式',
-    desc: '3 套内置商业管线预设、交互式连线、自动排版与云端持久化工作流库。',
-  },
-];
+const returnKey = 'gdai:return-to';
+const remixKey = 'gdai:pending-remix-share';
+const quickKey = 'gdai:quick-import';
 
-function passwordStrength(pw: string): { score: number; label: string; color: string } {
-  if (!pw) return { score: 0, label: '', color: 'var(--border-strong)' };
-  let score = 0;
-  if (pw.length >= 6) score++;
-  if (pw.length >= 10) score++;
-  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
-  if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) score++;
-  if (score <= 1) return { score: 25, label: '较弱', color: 'var(--danger)' };
-  if (score === 2) return { score: 55, label: '中等', color: 'var(--warning)' };
-  if (score === 3) return { score: 80, label: '良好', color: 'var(--brand)' };
-  return { score: 100, label: '强安全', color: 'var(--success)' };
+function isStudio(value?: string | null): value is StudioKind {
+  return !!value && Object.hasOwn(studioLabels, value);
 }
 
-const VALID_STUDIOS = new Set<StudioKind>(['chat', 'image', 'speech', 'code', 'workflow', 'canvas', 'files']);
+function readSession(key: string) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
-export function AuthPage() {
+function clearIntent(cancelQuick = false) {
+  try {
+    sessionStorage.removeItem(returnKey);
+    sessionStorage.removeItem(remixKey);
+    if (cancelQuick) sessionStorage.removeItem(quickKey);
+  } catch {
+    // The address bar still carries the current destination when storage is unavailable.
+  }
+}
+
+function readRemix() {
+  try {
+    const share = JSON.parse(readSession(remixKey) || 'null');
+    if (typeof share?.slug !== 'string' || !/^[\w-]+$/.test(share.slug)) return null;
+    const passcode = typeof share.passcode === 'string' ? share.passcode : undefined;
+    return { slug: String(share.slug), passcode };
+  } catch {
+    return null;
+  }
+}
+
+function localDestination(raw: string | null) {
+  if (!raw?.startsWith('/') || raw.startsWith('//') || /[\\\x00-\x1f\x7f]/.test(raw)) return null;
+  try {
+    const url = new URL(raw, location.origin);
+    if (url.origin !== location.origin) return null;
+    // The router adds the active deployment prefix. Validate again after URL normalization.
+    const path = url.pathname.replace(/^\/v2(?=\/|$)/, '') || '/';
+    if (path.startsWith('//') || /%2f|%5c/i.test(path)) return null;
+    const route = parseLocation(path, '');
+    if (route.page === 'auth' || (route.page === 'home' && path !== '/' && path !== '/index.html')) return null;
+    const studio = url.searchParams.get('studio');
+    if (route.page === 'home' && studio && !isStudio(studio)) return null;
+    return { route, url, href: path + url.search + url.hash };
+  } catch {
+    return null;
+  }
+}
+
+function authIntent(route: AppRoute) {
+  const query = new URLSearchParams(location.search);
+  // A protected page mounts the form in place. Its exact path takes precedence over stale session data.
+  const inPlace = route.page !== 'auth' && route.page !== 'home';
+  const explicit = localDestination(query.get('returnTo'));
+  const remix = !inPlace && !explicit && route.page === 'auth' ? readRemix() : null;
+  const studio = query.get('studio');
+  const target = inPlace
+    ? localDestination(location.pathname + location.search + location.hash)
+    : explicit ?? localDestination(isStudio(studio) ? `/?studio=${studio}` : readSession(returnKey));
+  const quick = target?.route.page === 'produce' && target.url.searchParams.get('quick');
+  const draft = quick ? readQuickDraft() : null;
+  const requestedCancel = localDestination(query.get('cancelTo'));
+  const cancel = requestedCancel ?? target;
+  const selectedStudio = target?.url.searchParams.get('studio');
+
+  let back = '/';
+  let backLabel = '返回首页';
+  let detail = '';
+  if (remix) {
+    back = routeToPath({ page: 'share', slug: remix.slug });
+    backLabel = '返回分享作品';
+    detail = '登录后将复刻这份作品，并打开对应的创作工具。';
+  } else if (draft) {
+    back = '/?draft=' + encodeURIComponent(draft.id);
+    backLabel = '返回原稿';
+    detail = `登录后保存「${draft.brief.title || '未命名草稿'}」到我的作品。`;
+  } else {
+    if (cancel && ['discover', 'share', 'support', 'download', 'policy'].includes(cancel.route.page)) {
+      back = cancel.href;
+      backLabel = '返回上一页';
+    } else if (cancel?.route.page === 'home' && !cancel.url.searchParams.has('invite') && !cancel.url.searchParams.has('studio')) {
+      back = cancel.href;
+    }
+    if (target?.route.page === 'produce') detail = '登录后继续编辑这份作品。';
+    if (target?.route.page === 'support') detail = '登录后可提交工单、查看进度和回复。';
+    if (target?.route.page === 'home' && isStudio(selectedStudio)) detail = `登录后打开${studioLabels[selectedStudio]}。`;
+  }
+  return { inPlace, remix, target, back, backLabel, detail, quick };
+}
+
+function passwordStrength(password: string) {
+  let score = 0;
+  if (password.length >= 6) score++;
+  if (password.length >= 10) score++;
+  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
+  if (/\d/.test(password) && /[^A-Za-z0-9]/.test(password)) score++;
+  return ['较弱', '较弱', '中等', '良好', '强'][score];
+}
+
+export function AuthPage({ mobile = false }: { mobile?: boolean }) {
   const { authConfig, setAuthenticatedUser } = useAuth();
   const { refreshProjects } = useProjects();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { notify } = useToast();
   const { route, navigate } = useRouter();
-  const [inviteCode, setInviteCode] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('invite')?.trim() || '';
-    } catch {
-      return '';
-    }
-  });
+  const intent = useMemo(() => authIntent(route), [route]);
+  const allowRegistration = authConfig.allowRegistration !== false;
+  const query = new URLSearchParams(location.search);
+  const [inviteCode, setInviteCode] = useState(() => query.get('invite')?.trim() || '');
   const [tab, setTab] = useState<'login' | 'register'>(() => {
-    try {
-      const hasInvite = Boolean(new URLSearchParams(window.location.search).get('invite')?.trim());
-      const isRegPath = /\/(register|signup)(\/|$)/i.test(window.location.pathname);
-      return hasInvite || isRegPath ? 'register' : 'login';
-    } catch {
-      return 'login';
-    }
+    const register = inviteCode || /\/(register|signup)(\/|$)/i.test(location.pathname) || query.get('mode') === 'register';
+    return allowRegistration && register ? 'register' : 'login';
   });
-  const [demoId, setDemoId] = useState<'code' | 'image' | 'speech' | 'workflow'>('code');
+  const registering = allowRegistration && tab === 'register';
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showOptionalInvite, setShowOptionalInvite] = useState(false);
-  const [showPw, setShowPw] = useState(false);
-  const [error, setError] = useState('');
-  const [sessionNotice, setSessionNotice] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [forgotOpen, setForgotOpen] = useState(false);
-  const [forgotUsername, setForgotUsername] = useState('');
-  const [forgotContact, setForgotContact] = useState('');
-  const [forgotNote, setForgotNote] = useState('');
-  const [forgotBusy, setForgotBusy] = useState(false);
-  const [forgotResult, setForgotResult] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const errorAlertRef = useRef<HTMLDivElement>(null);
-
-  const allowReg = authConfig.allowRegistration !== false;
-  const humanChallenge = useHumanChallenge(tab);
-  const forgotHumanChallenge = useHumanChallenge('password-reset');
-
-  useEffect(() => {
-    if (!allowReg && tab === 'register') {
-      setTab('login');
-    }
-  }, [allowReg, tab]);
-
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem('moshu:auth-expired') === '1') {
-        sessionStorage.removeItem('moshu:auth-expired');
-        setSessionNotice('登录状态已过期或已在其他设备注销，请重新登录以继续创作。');
-      }
-    } catch {}
-  }, []);
+  const [error, setError] = useState('');
+  const [expired, setExpired] = useState(() => readSession('moshu:auth-expired') === '1');
+  const [submitting, setSubmitting] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const challenge = useHumanChallenge(registering ? 'register' : 'login');
+  const prefix = mobile ? 'm-auth' : 'auth';
+  const userId = mobile ? 'm-auth-user' : 'auth-u';
+  const confirmId = mobile ? 'm-auth-pw2' : 'auth-pw-confirm';
+  const themeLabel = resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题';
 
   useEffect(() => {
-    if (error && errorAlertRef.current) {
-      errorAlertRef.current.focus();
-    }
+    if (error) errorRef.current?.focus();
   }, [error]);
 
-  const strength = passwordStrength(password);
+  useEffect(() => {
+    try { sessionStorage.removeItem('moshu:auth-expired'); } catch {}
+    const leave = () => clearIntent(Boolean(intent.quick));
+    window.addEventListener('popstate', leave);
+    return () => window.removeEventListener('popstate', leave);
+  }, [intent]);
 
-  const navigateAfterAuth = async () => {
-    // The creation page renders the requested project in place after sign-in.
-    if (route.page === 'produce') {
-      try {
-        sessionStorage.removeItem('gdai:return-to');
-        sessionStorage.removeItem('gdai:pending-remix-share');
-      } catch {}
-      return;
-    }
-    // 1. Complete any pending public share remix first
-    let pendingRemixRaw = '';
-    try {
-      pendingRemixRaw = sessionStorage.getItem('gdai:pending-remix-share') || '';
-      if (pendingRemixRaw) sessionStorage.removeItem('gdai:pending-remix-share');
-    } catch {}
-    if (pendingRemixRaw) {
-      try {
-        const parsed = JSON.parse(pendingRemixRaw) as { slug?: string; passcode?: string };
-        if (parsed?.slug) {
-          const res = await api.remixPublicShare(parsed.slug, parsed.passcode || undefined);
-          await refreshProjects();
-          const targetStudio: StudioKind =
-            res.studio && VALID_STUDIOS.has(res.studio as StudioKind) ? (res.studio as StudioKind) : 'chat';
-          notify({ tone: 'success', title: `已自动复刻「${res.project.title}」到你的空间` });
-          navigate({ page: 'studio', projectId: res.project.id, studio: targetStudio }, { replace: true });
-          return;
-        }
-      } catch (err) {
-        notify({ tone: 'warning', title: '登录成功，但自动复刻分享作品失败', description: (err as Error).message });
-      }
-    }
+  function cancel() {
+    clearIntent(Boolean(intent.quick));
+    navigate(intent.back, { replace: true });
+  }
 
-    // 2. Return to the page/studio the user was working in before 401 expiry
-    let returnTo = '';
-    try {
-      returnTo = sessionStorage.getItem('gdai:return-to') || '';
-      if (returnTo) sessionStorage.removeItem('gdai:return-to');
-    } catch {}
-    if (returnTo && returnTo.startsWith('/') && !/^(\/v2)?\/(auth|login|signin|register|signup)(\/|$)/.test(returnTo)) {
-      navigate(returnTo, { replace: true });
-      return;
-    }
-
-    navigate({ page: 'home' }, { replace: true });
-  };
-
-  const handleSubmit = async (ev: React.FormEvent) => {
-    ev.preventDefault();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
     if (submitting) return;
-    setError('');
-    setSessionNotice('');
-    if (tab === 'register' && password !== confirmPassword) {
-      setError('两次输入的密码不一致，请重新核对');
-      return;
-    }
-    if (!humanChallenge.proof) {
-      setError(humanChallenge.loadError || '安全校验尚未就绪，请重试');
-      return;
-    }
-    if (tab === 'register' && !termsAccepted) {
-      setError('请先阅读并同意使用条款');
-      return;
-    }
+    setExpired(false);
+    if (registering && password !== confirmation) return setError('两次输入的密码不一致，请重新核对。');
+    if (registering && !termsAccepted) return setError('请先阅读并同意使用条款。');
+    if (!challenge.proof || challenge.loading) return setError(challenge.loadError || '请刷新验证题目后重试。');
     setSubmitting(true);
+    setError('');
+    const start = location.href;
     try {
-      if (tab === 'login') {
-        const res = await api.login(username.trim(), password, humanChallenge.proof);
-        setAuthenticatedUser(res.user, res.config);
-        notify({ tone: 'success', title: `欢迎回来，${res.user.displayName}` });
-      } else {
-        const res = await api.register({
-          username: username.trim(),
-          password,
-          displayName: displayName.trim() || undefined,
-          email: email.trim() || undefined,
-          inviteCode: inviteCode.trim() || undefined,
-          termsAccepted: true,
-          legalVersions,
-          humanChallenge: humanChallenge.proof,
-        });
-        setAuthenticatedUser(res.user, res.config);
-        notify({ tone: 'success', title: `欢迎加入果冻AI，${res.user.displayName}` });
-      }
-      await navigateAfterAuth();
+      const result = registering
+        ? await api.register({
+            username: username.trim(),
+            password,
+            displayName: displayName.trim() || undefined,
+            email: email.trim() || undefined,
+            inviteCode: inviteCode.trim() || undefined,
+            termsAccepted: true,
+            legalVersions,
+            humanChallenge: challenge.proof,
+          })
+        : await api.login(username.trim(), password, challenge.proof);
+      setAuthenticatedUser(result.user, result.config);
     } catch (err) {
-      const msg = (err as Error)?.message || '认证失败，请核对账号信息后重试';
-      setError(msg);
-      void humanChallenge.refresh();
-    } finally {
+      setError((err as Error).message || '请核对账号信息后重试。');
       setSubmitting(false);
-    }
-  };
-
-  const handleForgotSubmit = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!forgotUsername.trim() || forgotBusy) return;
-    if (!forgotHumanChallenge.proof) {
-      notify({ tone: 'error', title: forgotHumanChallenge.loadError || '安全校验尚未就绪，请重试' });
+      void challenge.refresh();
       return;
     }
-    setForgotBusy(true);
-    setForgotResult('');
-    try {
-      const res = await api.requestPasswordReset({
-        username: forgotUsername.trim(),
-        contact: forgotContact.trim() || undefined,
-        note: forgotNote.trim() || undefined,
-        humanChallenge: forgotHumanChallenge.proof,
-      });
-      setForgotResult(res.message || '找回密码申请已提交，管理员核验后会协助你重置密码。');
-      notify({ tone: 'success', title: '密码重置申请已提交' });
-    } catch (err) {
-      notify({ tone: 'error', title: '提交失败', description: (err as Error).message });
-      void forgotHumanChallenge.refresh();
-    } finally {
-      setForgotBusy(false);
+    if (location.href !== start) return;
+    clearIntent();
+    if (intent.inPlace) return;
+    if (intent.remix) {
+      try {
+        const { project, studio } = await api.remixPublicShare(intent.remix.slug, intent.remix.passcode);
+        void refreshProjects();
+        if (location.href !== start) return;
+        notify({ tone: 'success', title: `已复刻「${project.title}」` });
+        const destination = isStudio(studio) ? { page: 'studio' as const, projectId: project.id, studio } : projectRoute(project);
+        navigate(destination, { replace: true });
+      } catch (err) {
+        if (location.href !== start) return;
+        notify({ tone: 'warning', title: '已登录，作品复刻失败', description: (err as Error).message });
+        navigate(intent.back, { replace: true });
+      }
+      return;
     }
-  };
+    navigate(intent.target?.href || '/', { replace: true });
+  }
 
   return (
-    <div
-      className="ms-auth-split"
-      style={{
-        minHeight: '100dvh',
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))',
-        background: 'var(--bg-canvas)',
-      }}
-    >
-      {/* Editorial Interactive Brand Showcase */}
-      <section
-        aria-label="产品亮点"
-        className="ms-arch-grid"
-        style={{
-          position: 'relative',
-          overflow: 'hidden',
-          padding: 'clamp(28px, 5vw, 56px)',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          gap: 28,
-          background: 'var(--bg-aura), var(--bg-sidebar-glass)',
-          backdropFilter: 'blur(20px) saturate(1.4)',
-          borderInlineEnd: '1px solid var(--border-hairline)',
-          isolation: 'isolate',
-        }}
-      >
-        <div className="ms-hero-aurora" aria-hidden="true" />
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <img src="/brand.svg" width={36} height={36} alt="果冻AI Logo" />
-            <div>
-              <strong style={{ fontSize: '1.15rem', display: 'block' }}>果冻AI</strong>
-              <span className="ms-hint">全能 AI 创作与工程协作工作台</span>
-            </div>
-          </div>
-          <Button
-            variant="secondary"
-            size="icon"
-            onClick={(e) => toggleTheme(e)}
-            aria-label={resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题'}
-          >
-            {resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </Button>
-        </div>
-
-        <div style={{ maxWidth: 520, display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <InlineOrbAvatar
-              size={96}
-              elevated
-              waiting={submitting}
-              initialAction="wink"
-              clickAction="sparkle"
-              label="果冻AI 核心形象"
-            />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <Badge tone="brand">果冻AI 核心引擎</Badge>
-              <span className="ms-hint">全能多工坊云端创作伙伴，登录即可开启</span>
-            </div>
-          </div>
-          <h1
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-serif)',
-              fontSize: 'clamp(1.75rem, 3.1vw, 2.5rem)',
-              lineHeight: 1.2,
-              letterSpacing: '-0.02em',
-            }}
-          >
-            从灵感到成品，六大专业工坊无缝衔接。
-          </h1>
-          <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.94rem', lineHeight: 1.7 }}>
-            专属云端创作空间，一站打通深度对话、图像暗房、多轨配音、实时网页编程、灵感白板与可视化节点工作流。
-          </p>
-
-          {/* Interactive Live 4-Studio Preview Deck */}
-          <div className="ms-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, boxShadow: 'var(--shadow-sm)' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {AUTH_DEMOS.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  className={`ms-chip ${demoId === d.id ? 'is-active' : ''}`}
-                  aria-pressed={demoId === d.id}
-                  onClick={() => setDemoId(d.id)}
-                >
-                  {d.icon} {d.label}
-                </button>
-              ))}
-            </div>
-
-            {(() => {
-              const cur = AUTH_DEMOS.find((d) => d.id === demoId) || AUTH_DEMOS[0];
-              return (
-                <>
-                  <div
-                    style={{
-                      height: 112,
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border-hairline)',
-                      background: 'var(--bg-subtle)',
-                      padding: 12,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      overflow: 'hidden',
-                    }}
-                    aria-hidden="true"
-                  >
-                    {demoId === 'code' && (
-                      <>
-                        <div style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: '0.73rem', lineHeight: 1.6, color: 'var(--ink-secondary)' }}>
-                          <div><span style={{ color: 'var(--brand)', fontWeight: 700 }}>&lt;section</span> class=&quot;porcelain&quot;&gt;</div>
-                          <div style={{ paddingLeft: 12 }}>&lt;h1&gt;东方雅瓷作品集&lt;/h1&gt;</div>
-                          <div style={{ paddingLeft: 12 }}>&lt;button&gt;一键预览&lt;/button&gt;</div>
-                          <div><span style={{ color: 'var(--brand)', fontWeight: 700 }}>&lt;/section&gt;</span></div>
-                        </div>
-                        <div className="ms-card" style={{ width: 'min(144px, 44%)', minWidth: 0, padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <Badge tone="brand">网页实时预览</Badge>
-                          <div style={{ height: 8, width: '80%', borderRadius: 4, background: 'var(--ink-primary)', opacity: 0.78 }} />
-                          <div style={{ height: 6, width: '60%', borderRadius: 4, background: 'var(--brand)', opacity: 0.45 }} />
-                        </div>
-                      </>
-                    )}
-                    {demoId === 'image' && (
-                      <>
-                        <div style={{ flex: 1, height: '100%', borderRadius: 8, background: 'linear-gradient(125deg, #0c6b53 0%, #39be99 48%, #d6b267 100%)', position: 'relative' }}>
-                          <span style={{ position: 'absolute', insetBlock: 0, left: '50%', width: 2, background: '#fff' }} />
-                          <span style={{ position: 'absolute', top: 8, left: 8, padding: '2px 7px', borderRadius: 99, background: 'rgba(0,0,0,0.65)', color: '#fff', fontSize: '0.68rem' }}>原图</span>
-                          <span style={{ position: 'absolute', top: 8, right: 8, padding: '2px 7px', borderRadius: 99, background: 'rgba(0,0,0,0.65)', color: '#fff', fontSize: '0.68rem' }}>柯达暖胶</span>
-                        </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <span className="ms-red-seal">果冻制</span>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            {['#0C6B53', '#39BE99', '#D6B267'].map((c) => (
-                              <span key={c} style={{ width: 14, height: 14, borderRadius: '50%', background: c }} />
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                    {demoId === 'speech' && (
-                      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <EqualizerBars active />
-                            <strong style={{ fontSize: '0.82rem' }}>主讲人 + 品牌旁白 · 双轨同步</strong>
-                          </div>
-                          <Badge tone="brand">00:48 · SRT + MP3</Badge>
-                        </div>
-                        <div className="ms-timeline-bar">
-                          <div className="ms-timeline-seg" style={{ flex: 3 }}>主讲人 · 开场 18s</div>
-                          <div className="ms-timeline-seg is-alt" style={{ flex: 2 }}>旁白 · 亮点 14s</div>
-                          <div className="ms-timeline-seg" style={{ flex: 2 }}>收尾 16s</div>
-                        </div>
-                      </div>
-                    )}
-                    {demoId === 'workflow' && (
-                      <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                        {['模型底图', '灵感描述', '高清精绘', '成品输出'].map((n, i) => (
-                          <React.Fragment key={n}>
-                            <div className="ms-card" style={{ padding: '8px 10px', fontSize: '0.74rem', fontWeight: 700, borderColor: i === 2 ? 'var(--brand)' : undefined }}>
-                              {n}
-                            </div>
-                            {i < 3 && <span style={{ flex: 1, height: 2, background: 'var(--brand)', opacity: 0.7 }} />}
-                          </React.Fragment>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <strong style={{ fontSize: '0.92rem', display: 'block', marginBottom: 3 }}>{cur.title}</strong>
-                    <span className="ms-hint">{cur.desc}</span>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <span className="ms-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={15} style={{ color: 'var(--brand)' }} /> 服务端安全校验 · 项目删除后 30 天回收站
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => navigate({ page: 'download' })}>
-            下载 Android 客户端
-          </Button>
-        </div>
-      </section>
-
-      {/* Sign-In / Register Form (appears first on mobile viewports!) */}
-      <main
-        className="ms-auth-main"
-        style={{
-          padding: 'clamp(24px, 5vw, 56px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'var(--bg-aura), var(--bg-canvas)',
-        }}
-      >
-        <div
-          className="ms-card ms-card-pad"
-          style={{
-            width: 'min(440px, 100%)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 20,
-            borderRadius: 24,
-            background: 'var(--bg-glass)',
-            backdropFilter: 'blur(22px) saturate(1.45)',
-            border: '1px solid var(--border-strong)',
-            boxShadow: 'var(--card-sheen), var(--shadow-float)',
-          }}
-        >
-          <div className="ms-mobile-auth-brand">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <img src="/brand.svg" width={30} height={30} alt="果冻AI Logo" />
-              <strong style={{ fontSize: '1.04rem' }}>果冻AI</strong>
-            </div>
-            <Button
-              variant="secondary"
-              size="icon"
-              onClick={(e) => toggleTheme(e)}
-              aria-label={resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题'}
-            >
-              {resolvedTheme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-            </Button>
-          </div>
-          <div>
-            <h2 style={{ margin: '0 0 6px', fontSize: '1.35rem', fontWeight: 800 }}>
-              {tab === 'login' ? '登录你的果冻AI 空间' : '创建新创作者账号'}
-            </h2>
-            <p className="ms-hint" style={{ margin: 0 }}>
-              {tab === 'login'
-                ? '继续跨设备同步的云端项目、素材与工作流'
-                : '注册即赠 500 初始创作积分与专属云端工作空间'}
-            </p>
-          </div>
-
+    <main className={`gd-auth ms-auth-main${mobile ? ' m-auth-wrap' : ''}`}>
+      <header className="gd-auth-nav">
+        <Button variant="ghost" onClick={cancel} disabled={submitting}>
+          <ArrowLeft size={17} aria-hidden="true" /> {intent.backLabel}
+        </Button>
+        <a href={routeToPath({ page: 'support' })} target="_blank" rel="noopener">帮助中心</a>
+        <Button size="icon" variant="ghost" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+          {resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+        </Button>
+      </header>
+      <section className="gd-auth-content" aria-labelledby="gd-auth-title">
+        <h1 id="gd-auth-title"><img src="/brand.svg" alt="" width={42} height={42} />果冻 AI</h1>
+        {intent.detail && <p className="gd-auth-context">{intent.detail}</p>}
+        {allowRegistration ? (
           <SegmentedTabs
-            ariaLabel="登录或注册模式"
+            ariaLabel="登录或注册"
             value={tab}
-            onChange={(v) => {
-              if (v === 'register' && !allowReg) return;
-              setTab(v);
+            onChange={(next) => {
+              if (submitting || next === tab) return;
+              setTab(next);
               setTermsAccepted(false);
               setError('');
+              setShowPassword(false);
+              setConfirmation('');
+              setPassword('');
             }}
-            options={[
-              { value: 'login', label: '账号登录' },
-              { value: 'register', label: allowReg ? '注册账号' : '注册已关闭' },
-            ]}
+            options={[{ value: 'login', label: '账号登录' }, { value: 'register', label: '注册账号' }]}
           />
-
-          <form onSubmit={handleSubmit} aria-busy={submitting} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {sessionNotice && !error && (
-              <div
-                role="status"
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--warning-soft)',
-                  color: 'var(--warning)',
-                  fontSize: '0.86rem',
-                  fontWeight: 600,
-                }}
-              >
-                {sessionNotice}
-              </div>
-            )}
-            {error && (
-              <div
-                id="auth-error-alert"
-                ref={errorAlertRef}
-                tabIndex={-1}
-                role="alert"
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--danger-soft)',
-                  color: 'var(--danger)',
-                  fontSize: '0.86rem',
-                  fontWeight: 600,
-                }}
-              >
-                {error}
-              </div>
-            )}
-
-            <div className="ms-field">
-              <label className="ms-label" htmlFor="auth-u">
-                用户名
-              </label>
-              <input
-                id="auth-u"
-                className="ms-input"
-                name="username"
-                autoComplete="username"
-                aria-invalid={Boolean(error) || undefined}
-                aria-describedby={error ? 'auth-error-alert' : undefined}
-                required
-                minLength={3}
-                maxLength={32}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={tab === 'register' ? '3–32 位字母、数字或下划线' : '输入用户名'}
-              />
-            </div>
-
-            {tab === 'register' && (
-              <>
-                <div className="ms-field">
-                  <label className="ms-label" htmlFor="auth-name">
-                    显示昵称 <span className="ms-hint">选填</span>
-                  </label>
-                  <input
-                    id="auth-name"
-                    className="ms-input"
-                    name="displayName"
-                    maxLength={40}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="例如：清瓷创作者"
-                  />
-                </div>
-                <div className="ms-field">
-                  <label className="ms-label" htmlFor="auth-email">
-                    联系邮箱 <span className="ms-hint">选填，便于工单与安全通知</span>
-                  </label>
-                  <input
-                    id="auth-email"
-                    className="ms-input"
-                    type="email"
-                    name="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="ms-field">
-              <label className="ms-label" htmlFor="auth-pw">
-                <span>登录密码</span>
-                {tab === 'register' && strength.label ? (
-                  <span style={{ fontSize: '0.76rem', color: strength.color }}>{strength.label}</span>
-                ) : tab === 'login' ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForgotUsername(username.trim());
-                      setForgotResult('');
-                      setForgotOpen(true);
-                      void forgotHumanChallenge.refresh();
-                    }}
-                    style={{ fontSize: '0.78rem', color: 'var(--brand)', fontWeight: 600 }}
-                  >
-                    忘记密码？
-                  </button>
-                ) : null}
-              </label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  id="auth-pw"
-                  className="ms-input"
-                  style={{ paddingInlineEnd: 46 }}
-                  type={showPw ? 'text' : 'password'}
-                  name="password"
-                  autoComplete={tab === 'register' ? 'new-password' : 'current-password'}
-                  aria-invalid={Boolean(error) || undefined}
-                  aria-describedby={error ? 'auth-error-alert' : undefined}
-                  required
-                  minLength={6}
-                  maxLength={128}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={tab === 'register' ? '至少 6 位，推荐字母 + 数字组合' : '输入登录密码'}
-                />
-                <button
-                  type="button"
-                  aria-label={showPw ? '隐藏密码' : '显示密码'}
-                  aria-pressed={showPw}
-                  onClick={() => setShowPw((v) => !v)}
-                  style={{
-                    position: 'absolute',
-                    insetInlineEnd: 6,
-                    insetBlockStart: '50%',
-                    transform: 'translateY(-50%)',
-                    width: 34,
-                    height: 34,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--ink-muted)',
-                  }}
-                >
-                  {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-              {tab === 'register' && password.length > 0 && (
-                <div className="ms-progress" style={{ height: 5 }}>
-                  <div
-                    className="ms-progress-fill"
-                    style={{ width: `${strength.score}%`, background: strength.color }}
-                  />
-                </div>
+        ) : <p className="gd-auth-context">目前暂停注册，请使用已有账号登录。</p>}
+        <form className="gd-auth-form" onSubmit={submit} aria-busy={submitting}>
+          {expired && <div role="status">登录状态已过期，请重新登录。</div>}
+          {error && <div id="auth-error-alert" ref={errorRef} tabIndex={-1} role="alert">{error}</div>}
+          <div className="ms-field">
+            <label className="ms-label" htmlFor={userId}>用户名</label>
+            <input
+              id={userId} className="ms-input" name="username" autoComplete="username" autoCapitalize="none"
+              required minLength={registering ? 3 : undefined} maxLength={32}
+              value={username} onChange={(event) => setUsername(event.target.value)}
+              placeholder={registering ? '3 至 32 位，可用字母、数字、_ . -' : '输入用户名'}
+              aria-describedby={error ? 'auth-error-alert' : undefined}
+            />
+          </div>
+          <div className="ms-field">
+            <div className="ms-label">
+              <label htmlFor={`${prefix}-pw`}>密码</label>
+              {registering ? (
+                password && <span className="ms-hint">密码强度 {passwordStrength(password)}</span>
+              ) : (
+                <button type="button" disabled={submitting} onClick={() => setResetOpen(true)}>忘记密码？</button>
               )}
             </div>
-
-            {tab === 'register' && (
-              <div className="ms-field">
-                <label className="ms-label" htmlFor="auth-pw-confirm">
-                  确认密码
-                </label>
-                <input
-                  id="auth-pw-confirm"
-                  className="ms-input"
-                  type={showPw ? 'text' : 'password'}
-                  name="confirmPassword"
-                  autoComplete="new-password"
-                  required
-                  minLength={6}
-                  maxLength={128}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="请再次输入登录密码"
-                />
-              </div>
-            )}
-
-            {tab === 'register' && (authConfig.requireInviteCode || inviteCode || showOptionalInvite) ? (
-              <div className="ms-field">
-                <label className="ms-label" htmlFor="auth-invite">
-                  注册邀请码 {authConfig.requireInviteCode ? '（必填）' : '（选填，可获额外积分）'}
-                </label>
-                <input
-                  id="auth-invite"
-                  className="ms-input"
-                  required={authConfig.requireInviteCode}
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  placeholder="请输入邀请码"
-                />
-              </div>
-            ) : tab === 'register' && !authConfig.requireInviteCode ? (
+            <div className="gd-auth-password">
+              <input
+                id={`${prefix}-pw`} className="ms-input" name="password" type={showPassword ? 'text' : 'password'}
+                autoComplete={registering ? 'new-password' : 'current-password'}
+                required minLength={registering ? 6 : undefined} maxLength={128}
+                value={password} onChange={(event) => setPassword(event.target.value)}
+                placeholder={registering ? '6 至 128 位' : '输入密码'}
+              />
               <button
-                type="button"
-                className="ms-btn ms-btn-ghost ms-btn-sm"
-                style={{ alignSelf: 'flex-start', paddingInline: 4 }}
-                onClick={() => setShowOptionalInvite(true)}
+                type="button" aria-label={showPassword ? '隐藏密码' : '显示密码'} aria-pressed={showPassword}
+                onClick={() => setShowPassword((visible) => !visible)}
               >
-                我有邀请码（选填，可获额外积分）
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
-            ) : null}
-
-            <HumanChallengeField
-              question={humanChallenge.question}
-              answer={humanChallenge.answer}
-              loading={humanChallenge.loading}
-              loadError={humanChallenge.loadError}
-              onAnswer={humanChallenge.setAnswer}
-              onRefresh={() => void humanChallenge.refresh()}
-            />
-
-            <PolicyLinks
-              registering={tab === 'register'}
-              accepted={termsAccepted}
-              onAcceptedChange={setTermsAccepted}
-            />
-
-            <Button type="submit" variant="primary" size="lg" disabled={submitting || humanChallenge.loading || !humanChallenge.question} style={{ marginTop: 4 }}>
-              <Lock size={16} />
-              {submitting
-                ? tab === 'login'
-                  ? '正在登录…'
-                  : '正在开通空间…'
-                : tab === 'login'
-                  ? '立即登录工作台'
-                  : '注册并开启创作'}
-            </Button>
-
-          </form>
-        </div>
-      </main>
-
-      <Modal
-        open={forgotOpen}
-        onOpenChange={setForgotOpen}
-        title="申请重置登录密码"
-        description="公测期间由管理员核验身份后协助重置密码，请留下账号名与常用联系方式"
-      >
-        <RecoveryPanel/>
-        <form onSubmit={handleForgotSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {forgotResult && (
-            <div
-              role="status"
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--brand-soft)',
-                color: 'var(--brand)',
-                fontSize: '0.86rem',
-                fontWeight: 600,
-              }}
-            >
-              {forgotResult}
             </div>
+          </div>
+          {registering && (
+            <>
+              <div className="ms-field">
+                <label className="ms-label" htmlFor={confirmId}>确认密码</label>
+                <input
+                  id={confirmId} className="ms-input" name="confirmPassword" type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password" required minLength={6} maxLength={128}
+                  value={confirmation} onChange={(event) => setConfirmation(event.target.value)} placeholder="再次输入密码"
+                />
+              </div>
+              {(authConfig.requireInviteCode || query.get('invite')) && (
+                <InviteField prefix={prefix} value={inviteCode} onChange={setInviteCode} required={authConfig.requireInviteCode} />
+              )}
+              <details className="gd-auth-extra">
+                <summary>{!authConfig.requireInviteCode && !query.get('invite') ? '邀请码、昵称和邮箱（选填）' : '昵称和邮箱（选填）'}</summary>
+                {!authConfig.requireInviteCode && !query.get('invite') && (
+                  <InviteField prefix={prefix} value={inviteCode} onChange={setInviteCode} />
+                )}
+                <label className="ms-field">
+                  <span className="ms-label">昵称</span>
+                  <input
+                    id={mobile ? 'm-auth-nick' : 'auth-name'} className="ms-input" autoComplete="nickname" name="displayName"
+                    maxLength={40} value={displayName} onChange={(event) => setDisplayName(event.target.value)}
+                  />
+                </label>
+                <label className="ms-field">
+                  <span className="ms-label">联系邮箱</span>
+                  <input
+                    id={`${prefix}-email`} className="ms-input" type="email" name="email" autoComplete="email"
+                    maxLength={120} value={email} onChange={(event) => setEmail(event.target.value)}
+                  />
+                </label>
+              </details>
+            </>
           )}
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="fp-u">登录用户名</label>
-            <input
-              id="fp-u"
-              className="ms-input"
-              required
-              value={forgotUsername}
-              onChange={(e) => setForgotUsername(e.target.value)}
-              placeholder="请输入需要找回的用户名"
-            />
-          </div>
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="fp-c">联系方式（选填）</label>
-            <input
-              id="fp-c"
-              className="ms-input"
-              value={forgotContact}
-              onChange={(e) => setForgotContact(e.target.value)}
-              placeholder="邮箱、微信或手机号，方便管理员联系你"
-            />
-          </div>
-          <div className="ms-field">
-            <label className="ms-label" htmlFor="fp-n">补充说明（选填）</label>
-            <textarea
-              id="fp-n"
-              className="ms-textarea"
-              maxLength={240}
-              value={forgotNote}
-              onChange={(e) => setForgotNote(e.target.value)}
-              placeholder="例如：注册时间、常用设备或最近创建过的项目名称"
-            />
-          </div>
-          <HumanChallengeField
-            id="reset-human-challenge"
-            question={forgotHumanChallenge.question}
-            answer={forgotHumanChallenge.answer}
-            loading={forgotHumanChallenge.loading}
-            loadError={forgotHumanChallenge.loadError}
-            onAnswer={forgotHumanChallenge.setAnswer}
-            onRefresh={() => void forgotHumanChallenge.refresh()}
-          />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button variant="secondary" onClick={() => setForgotOpen(false)}>关闭</Button>
-            <Button type="submit" variant="primary" disabled={!forgotUsername.trim() || forgotBusy || forgotHumanChallenge.loading || !forgotHumanChallenge.question}>
-              {forgotBusy ? '提交中…' : '提交找回申请'}
-            </Button>
-          </div>
+          <HumanChallengeField {...challenge} onAnswer={challenge.setAnswer} onRefresh={() => void challenge.refresh()} />
+          {registering && <PolicyLinks registering accepted={termsAccepted} onAcceptedChange={setTermsAccepted} />}
+          <Button type="submit" variant="primary" size="lg" disabled={submitting || challenge.loading || !challenge.question}>
+            {submitting ? '请稍候…' : registering ? '注册并登录' : '登录'}
+          </Button>
+          {!registering && <PolicyLinks registering={false} />}
         </form>
-      </Modal>
+      </section>
+      {resetOpen && <PasswordReset mobile={mobile} initialName={username.trim()} close={() => setResetOpen(false)} />}
+    </main>
+  );
+}
 
+function InviteField({ prefix, value, onChange, required }: {
+  prefix: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+}) {
+  return (
+    <label className="ms-field">
+      <span className="ms-label">邀请码{required ? '（必填）' : ''}</span>
+      <input id={`${prefix}-invite`} className="ms-input" required={required} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+function PasswordReset({ mobile, initialName, close }: { mobile: boolean; initialName: string; close: () => void }) {
+  const [username, setUsername] = useState(initialName);
+  const [contact, setContact] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+  const challenge = useHumanChallenge('password-reset');
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !username.trim() || !challenge.proof) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await api.requestPasswordReset({
+        username: username.trim(),
+        contact: contact.trim() || undefined,
+        note: note.trim() || undefined,
+        humanChallenge: challenge.proof,
+      });
+      setResult(response.message || '重置申请已提交，管理员核实后会协助你重置密码。');
+    } catch (err) {
+      setError((err as Error).message || '申请提交失败，请重试。');
+      void challenge.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const content = result ? (
+    <div className="gd-auth-form">
+      <p role="status">{result}</p>
+      <Button variant="primary" onClick={close}>返回登录</Button>
     </div>
+  ) : (
+    <>
+      <RecoveryPanel />
+      <form className="gd-auth-form" onSubmit={submit} aria-busy={busy}>
+        <label className="ms-field">
+          <span className="ms-label">用户名</span>
+          <input id="fp-u" className="ms-input" autoComplete="username" required value={username} onChange={(e) => setUsername(e.target.value)} />
+        </label>
+        <label className="ms-field">
+          <span className="ms-label">联系方式（选填）</span>
+          <input id="fp-c" className="ms-input" placeholder="邮箱、微信或手机号" value={contact} onChange={(e) => setContact(e.target.value)} />
+        </label>
+        <label className="ms-field">
+          <span className="ms-label">补充说明（选填）</span>
+          <textarea id="fp-n" className="ms-textarea" maxLength={240} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <HumanChallengeField
+          id={mobile ? 'm-reset-human-challenge' : 'reset-human-challenge'}
+          {...challenge} onAnswer={challenge.setAnswer} onRefresh={() => void challenge.refresh()}
+        />
+        {error && <div role="alert">{error}</div>}
+        <Button type="submit" variant="primary" disabled={busy || !username.trim() || challenge.loading || !challenge.question}>
+          {busy ? '提交中…' : '提交人工重置申请'}
+        </Button>
+      </form>
+    </>
+  );
+  const title = '找回密码';
+  return mobile ? (
+    <MobileBottomSheet open onClose={close} title={title}>{content}</MobileBottomSheet>
+  ) : (
+    <Modal open onOpenChange={(open) => { if (!open) close(); }} title={title} description="管理员核实账号后会协助重置密码。">
+      {content}
+    </Modal>
   );
 }

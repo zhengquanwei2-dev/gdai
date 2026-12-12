@@ -36,7 +36,7 @@ const STUDIO_LABELS: Record<string, string> = {
   workflow: '工作流',
 };
 
-export function AdminTasksPanel() {
+export function AdminTasksPanel({ refreshVersion }: { refreshVersion: number }) {
   const { navigate } = useRouter();
   const { notify } = useToast();
 
@@ -72,7 +72,7 @@ export function AdminTasksPanel() {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshVersion]);
 
   useEffect(() => {
     if (!autoRefresh) return;

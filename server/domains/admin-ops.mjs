@@ -19,6 +19,7 @@ import {
   releaseReservedCreditsForTask,
 } from './billing.mjs';
 import { pushNotification } from './support.mjs';
+import { listManageableTemplates, manageableTemplate, unpublishTemplate } from './marketplace-submissions.mjs';
 
 function tableExists(name) {
   return Boolean(
@@ -594,20 +595,7 @@ export async function handleAdminOpsApi(req, res, url, auth) {
           }))
       : [];
 
-    const marketplace = tableExists('marketplace_items')
-      ? db
-          .prepare(
-            `SELECT id, kind, slug, title, summary, category, authorName, featured, remixCount, visibility, createdAt, updatedAt
-             FROM marketplace_items
-             ORDER BY featured DESC, remixCount DESC, updatedAt DESC LIMIT 150`,
-          )
-          .all()
-          .map((m) => ({
-            ...m,
-            featured: Boolean(m.featured),
-            remixCount: Number(m.remixCount || 0),
-          }))
-      : [];
+    const marketplace = listManageableTemplates();
 
     const storageTop = db
       .prepare(
@@ -651,9 +639,8 @@ export async function handleAdminOpsApi(req, res, url, auth) {
   const marketMatch = path.match(/^\/api\/admin\/ops\/marketplace\/([^/]+)$/);
   if (marketMatch && method === 'PATCH') {
     const itemId = decodeURIComponent(marketMatch[1]);
-    const existing = db.prepare('SELECT * FROM marketplace_items WHERE id=?').get(itemId);
-    if (!existing) fail('市场条目不存在', 404);
     const input = await body(req);
+    const existing = manageableTemplate(itemId);
     const nextFeatured =
       input.featured !== undefined ? (input.featured ? 1 : 0) : existing.featured;
     const nextVisibility =
@@ -679,9 +666,9 @@ export async function handleAdminOpsApi(req, res, url, auth) {
 
   if (marketMatch && method === 'DELETE') {
     const itemId = decodeURIComponent(marketMatch[1]);
-    const existing = db.prepare('SELECT id, title FROM marketplace_items WHERE id=?').get(itemId);
-    if (!existing) fail('市场条目不存在', 404);
-    db.prepare('DELETE FROM marketplace_items WHERE id=?').run(itemId);
+    const existing = manageableTemplate(itemId);
+    if (existing.snapshotJson) unpublishTemplate(itemId);
+    else db.prepare('DELETE FROM marketplace_items WHERE id=?').run(itemId);
     recordAdminAudit(auth.user, 'admin.marketplace.delete', existing.title, `id=${itemId}`, req);
     json(res, { ok: true, id: itemId });
     return true;

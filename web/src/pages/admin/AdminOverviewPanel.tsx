@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { type PropsWithChildren, useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -56,23 +56,28 @@ function formatUptime(sec: number): string {
   return `${m} 分钟`;
 }
 
-export function AdminOverviewPanel({
-  overview,
-  system,
-  series,
-  hours,
-  onChangeHours,
-  onJumpTab,
-  onReload,
-}: {
+type AdminOverviewPanelProps = PropsWithChildren<{
   overview: AdminOverview;
   system: AdminOpsSystem | null;
   series: AdminMetricsSeriesPoint[];
   hours: number;
+  refreshVersion: number;
   onChangeHours: (h: number) => void;
   onJumpTab: (tab: string) => void;
   onReload: () => Promise<void>;
-}) {
+}>;
+
+export function AdminOverviewPanel({
+  children,
+  overview,
+  system,
+  series,
+  hours,
+  refreshVersion,
+  onChangeHours,
+  onJumpTab,
+  onReload,
+}: AdminOverviewPanelProps) {
   const { refreshAll } = useAuth();
   const { notify } = useToast();
 
@@ -111,7 +116,7 @@ export function AdminOverviewPanel({
 
   useEffect(() => {
     loadHistory();
-  }, [loadHistory]);
+  }, [loadHistory, refreshVersion]);
 
   const totalStudioCount = Math.max(
     1,
@@ -456,7 +461,7 @@ export function AdminOverviewPanel({
             />
           </div>
           {announcement.trim() && (
-            <div className="ms-admin-banner-preview" aria-label="横幅实时预览">
+            <div className="ms-admin-banner-preview" role="group" aria-label="横幅实时预览">
               <Megaphone size={13} /> 预览：{announcement}
             </div>
           )}
@@ -593,6 +598,7 @@ export function AdminOverviewPanel({
           )}
         </section>
       </div>
+      {children}
     </div>
   );
 }

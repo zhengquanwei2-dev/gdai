@@ -1,0 +1,183 @@
+.gd-orb-settings-page {
+  width: min(100%, 740px);
+  align-self: start;
+}
+
+.gd-orb-panel {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--ink-primary);
+  font-size: .9rem;
+  text-align: start;
+  line-height: 1.5;
+}
+
+.gd-orb-preview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 124px;
+  margin-block-end: 12px;
+  padding-inline: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.gd-orb-figure {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.gd-orb-figure > * {
+  pointer-events: none;
+}
+
+.gd-orb-preview-copy,
+.gd-orb-settings,
+.gd-orb-setting {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.gd-orb-preview-copy strong {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.gd-orb-tabs,
+.gd-orb-options {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  max-width: 100%;
+}
+
+.gd-orb-tabs > button,
+.gd-orb-options > button {
+  flex: 1 0 auto;
+  min-height: 34px;
+  min-width: 48px;
+  font-size: .84rem;
+  font-weight: 550;
+  padding: 5px 10px;
+  color: var(--ink-secondary);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.gd-orb-panel button[aria-pressed='true'] {
+  color: var(--brand);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  border-color: var(--border-hairline);
+  font-weight: 700;
+}
+
+.gd-orb-panel button:disabled {
+  cursor: default;
+}
+
+.gd-orb-panel button:is(:hover, :focus-visible):enabled {
+  color: var(--brand);
+}
+
+.gd-orb-settings {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 18px 4px;
+  gap: 16px;
+}
+
+.gd-orb-setting-line,
+.gd-orb-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gd-orb-setting-line {
+  justify-content: space-between;
+}
+
+.gd-orb-slider {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.gd-orb-slider input,
+.gd-orb-slider select {
+  min-width: 0;
+  width: 100%;
+  accent-color: var(--brand);
+}
+
+.gd-orb-slider select {
+  grid-column: 2 / -1;
+}
+
+.gd-orb-slider output {
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: end;
+}
+
+.gd-orb-loader {
+  display: grid;
+  place-items: center;
+  min-height: 140px;
+}
+
+@container (max-width: 400px) {
+  .gd-orb-preview {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 6px;
+  }
+
+  .gd-orb-figure {
+    grid-row: span 2;
+  }
+
+  .gd-orb-preview-copy {
+    align-self: end;
+  }
+
+  .gd-orb-preview > .ms-btn {
+    justify-self: start;
+    align-self: start;
+    margin-block-start: 4px;
+    padding-inline: 0;
+  }
+
+  .gd-orb-options {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .gd-orb-tabs > button,
+  .gd-orb-options > button {
+    min-width: 0;
+    min-height: 38px;
+    padding-inline: 5px;
+    font-size: .8rem;
+  }
+}
+
+@container (max-width: 300px) {
+  .gd-orb-tabs > button,
+  .gd-orb-options > button {
+    flex-basis: 0;
+  }
+}

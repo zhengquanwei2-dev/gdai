@@ -414,6 +414,7 @@ export interface CreditLedgerEntry {
   userId: string;
   projectId: string | null;
   taskId: string | null;
+  taskState?: string | null;
   kind: string;
   amount: number;
   balanceAfter: number;
@@ -430,6 +431,7 @@ export interface BillingOverview {
   storage: {
     projectBytes: number;
     recoveryBytes: number;
+    submissionBytes?: number;
     totalBytes: number;
     limitBytes: number;
   };
@@ -458,6 +460,14 @@ export interface MarketplaceItem {
   updatedAt: string;
 }
 
+export interface PublicMarketplaceItem extends MarketplaceItem {
+  official: boolean;
+  canRemix: boolean;
+  allowIndexing: boolean;
+  license: 'display' | 'remix' | 'assets';
+  files: Array<{ id: string; name: string; mime: string; url: string }>;
+}
+
 export interface ProjectShare {
   id: string;
   projectId: string;
@@ -465,6 +475,9 @@ export interface ProjectShare {
   url?: string;
   title: string;
   scope: 'preview' | 'readonly' | 'delivery';
+  license?: 'display' | 'remix' | 'assets';
+  canRemix?: boolean;
+  canDownload?: boolean;
   hasPasscode: boolean;
   expiresAt: string | null;
   viewCount: number;

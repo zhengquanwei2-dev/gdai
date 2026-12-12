@@ -1,0 +1,130 @@
+.gd-orb-cue {
+  position: fixed;
+  z-index: var(--z-companion, 54);
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  visibility: hidden;
+  cursor: pointer;
+}
+
+.gd-orb-cue > * {
+  pointer-events: none;
+}
+
+.gd-orb-cue [role='status'] {
+  position: absolute;
+  right: calc(100% + 10px);
+  width: max-content;
+  max-width: min(220px, calc(100vw - 110px));
+  border: 1px solid var(--border-hairline);
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  font-size: .85rem;
+  line-height: 1.55;
+}
+
+.gd-orb-cue[data-edge='left'] [role='status'] {
+  right: auto;
+  left: calc(100% + 10px);
+}
+
+.gd-quick-orb,
+.gd-quick-orb form {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: .9rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.gd-quick-orb-tools,
+.gd-quick-orb-actions,
+.gd-quick-orb-tools > div > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gd-quick-orb-actions {
+  justify-content: flex-end;
+}
+
+.gd-quick-orb-tools > div > div {
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+
+.gd-quick-orb-tools button {
+  background: transparent;
+  color: var(--brand);
+  cursor: pointer;
+  font-size: .85rem;
+  padding: 5px 0;
+  border: 0;
+}
+
+.gd-quick-orb-tools button:hover {
+  text-decoration: underline;
+}
+
+.gd-quick-orb textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.gd-quick-orb [role='alert'] {
+  color: var(--danger);
+}
+
+.gd-quick-orb-tasks,
+.gd-quick-orb-history {
+  max-height: min(32dvh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 4px;
+}
+
+.gd-quick-orb-tasks button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 10px;
+  text-align: start;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  color: var(--ink-primary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.gd-quick-orb-tasks button:is(:hover, :focus-visible) {
+  background: var(--brand-soft);
+}
+
+.gd-quick-orb-tasks button > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gd-quick-orb-history p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+
+.gd-quick-orb-history article > p:first-child {
+  margin-block-start: 12px;
+  padding: 8px 12px;
+  background: var(--brand-soft);
+  border-radius: var(--radius-md);
+}

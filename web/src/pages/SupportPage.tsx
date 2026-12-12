@@ -1,361 +1,419 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, HelpCircle, MessageSquare, Plus, Search, Send } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, ChevronDown, MessageSquare, Plus, RefreshCw, Search, Send } from 'lucide-react';
 import { api } from '../core/api';
 import { usePersistentDraft } from '../core/draftStore';
-import { useToast } from '../core/store';
+import { routeToPath, useRouter } from '../core/router';
+import { useAuth, useNotifications, useToast } from '../core/store';
 import type { SupportTicket, TicketMessage } from '../core/types';
-import { Badge, Button, EmptyState, formatRelativeTime } from '../ui/Primitives';
-import { Modal } from '../ui/Modal';
-import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { orbPlay } from '../orb/orbBridge';
+import { Modal } from '../ui/Modal';
+import { Badge, Button, formatRelativeTime } from '../ui/Primitives';
+import questions from '../../../server/public/questions.json';
+import './support.css';
 
-const TICKET_STATUS_LABEL: Record<string, string> = {
+const statuses = {
   open: '待处理',
   in_progress: '处理中',
   answered: '已回复',
   resolved: '已解决',
   closed: '已关闭',
-};
+} satisfies Record<SupportTicket['status'], string>;
 
-const TICKET_CAT_LABEL: Record<string, string> = {
-  bug: '异常反馈',
+const categories = {
+  bug: '故障反馈',
   feature: '功能建议',
-  billing: '账单方案',
-  account: '账号问题',
+  billing: '积分与方案',
+  account: '账号安全',
   other: '其他咨询',
-};
+} satisfies Record<SupportTicket['category'], string>;
 
-const TICKET_PRI_LABEL: Record<string, string> = {
-  low: '低优先级',
+const priorities = {
+  low: '低',
   normal: '普通',
-  high: '高优先级',
+  high: '高',
   urgent: '紧急',
-};
+} satisfies Record<SupportTicket['priority'], string>;
 
-const SUPPORT_FAQS = [
-  {
-    q: 'AI 提示模型服务未配置或调用超时怎么办？',
-    a: '可前往「偏好设置 → 个人 API Key (BYOK)」填写您自己的中转站密钥，或联系管理员在「运营后台 → 模型集群」一键巡检并绑定可用模型。',
-  },
-  {
-    q: '任务生成失败或手动停止后，扣除的积分会退回吗？',
-    a: '会。系统采用原子预占机制，任务异常失败或未完成停止时，预占积分会自动原路退回，可在「积分与方案 → 账本流水」中随时核对。',
-  },
-  {
-    q: '如何把对话生成的网页或图片快速导入其他工坊？',
-    a: '在智能对话中生成 HTML/代码后点击代码块右上角「导入编程 IDE」；生成的图像会自动收纳进项目资产库，可在灵感白板与云端资产中直接复用。',
-  },
-  {
-    q: '如何导出对话记录、配音字幕或个人账单？',
-    a: '对话工坊支持导出 Markdown；配音台支持导出音频与 .srt 字幕；积分与方案页支持一键导出个人 CSV 账单。',
-  },
-];
-
-const TICKET_STEPS: Array<{ id: string; label: string }> = [
-  { id: 'open', label: '已提交' },
-  { id: 'in_progress', label: '处理中' },
-  { id: 'answered', label: '已回复' },
-  { id: 'resolved', label: '已解决' },
-];
-
-function ticketStepIndex(status: string): number {
-  if (status === 'resolved' || status === 'closed') return 3;
-  if (status === 'answered') return 2;
-  if (status === 'in_progress') return 1;
-  return 0;
+function matches(text: string, query: string) {
+  const content = text.toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every((word) => content.includes(word));
 }
 
 export function SupportPage() {
-  const { notify } = useToast();
-  const [faqQuery, setFaqQuery] = useState('');
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [activeId, setActiveId] = useState<string>('');
-  const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [reply, setReply] = useState('');
+  const { user } = useAuth();
+  const { navigate } = useRouter();
+  const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') || '');
+  const [expanded, setExpanded] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const results = questions.filter(({ question, answer, keywords }) => matches(`${question} ${answer} ${keywords}`, query));
+  const searching = Boolean(query.trim());
+  const showAll = searching || expanded || !user;
 
-  const [subject, setSubject] = useState('');
-  const { value: body, setValue: setBody, clear: clearBodyDraft } = usePersistentDraft('support:ticket-body');
+  function signIn() {
+    const url = new URL(location.href);
+    if (query.trim()) url.searchParams.set('q', query.trim());
+    else url.searchParams.delete('q');
+    navigate('/auth?returnTo=' + encodeURIComponent(url.pathname + url.search + url.hash));
+  }
+
+  const content = (
+    <>
+      {!user && (
+        <nav className="gd-help-nav" aria-label="返回创作">
+          <a href={routeToPath({ page: 'home' })}><img src="/brand.svg" width={32} height={32} alt="" />果冻 AI</a>
+          <a href={routeToPath({ page: 'discover' })}>发现</a>
+        </nav>
+      )}
+      <header className="ms-page-head">
+        <h1>{user ? '工单帮助' : '帮助中心'}</h1>
+        {user ? (
+          <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus size={17} /> 提交新工单</Button>
+        ) : (
+          <Button variant="primary" onClick={signIn}><MessageSquare size={17} /> 登录查看工单</Button>
+        )}
+      </header>
+      <section aria-label="常见问题" className="gd-help-faq">
+        <label className="gd-help-search">
+          <Search size={19} aria-hidden="true" />
+          <input
+            className="ms-input" type="search" aria-label="检索常见问题" placeholder="搜索常见问题，如草稿、积分、分享"
+            value={query} onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        {searching && (
+          <div className="gd-help-results" role="status">
+            {results.length ? `找到 ${results.length} 个问题` : '未找到相关问题，试试其他关键词或提交工单。'}
+            <Button size="sm" variant="ghost" onClick={() => setQuery('')}>清空搜索</Button>
+          </div>
+        )}
+        <div className="gd-help-questions">
+          {(showAll ? results : results.slice(0, 4)).map(({ question, answer }) => (
+            <details key={question}>
+              <summary>{question}<ChevronDown size={16} aria-hidden="true" /></summary>
+              <p>{answer}</p>
+            </details>
+          ))}
+        </div>
+        {!searching && user && (
+          <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? '收起更多问题' : '查看全部常见问题'}
+          </Button>
+        )}
+      </section>
+      {user ? (
+        <TicketInbox key={user.id} userId={user.id} createOpen={createOpen} setCreateOpen={setCreateOpen} />
+      ) : (
+        <p className="gd-help-contact">遇到登录问题？<a href="mailto:811665429@qq.com">邮件联系客服</a></p>
+      )}
+    </>
+  );
+  return user
+    ? <div className="ms-page gd-help">{content}</div>
+    : <main className="ms-page gd-help gd-help-public">{content}</main>;
+}
+
+function TicketInbox({ userId, createOpen, setCreateOpen }: {
+  userId: string;
+  createOpen: boolean;
+  setCreateOpen: (open: boolean) => void;
+}) {
+  const { notifications } = useNotifications();
+  const latestNotice = notifications.find((item) => item.kind === 'ticket')?.id;
+  const [query, setQuery] = useState('');
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [selected, setSelected] = useState('');
+  const [mobileDetail, setMobileDetail] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const matchesQuery = tickets.filter((ticket) => matches(
+    `${ticket.subject} ${categories[ticket.category]} ${statuses[ticket.status]} ${ticket.id}`, query,
+  ));
+  const active = matchesQuery.find((ticket) => ticket.id === selected) ?? matchesQuery[0];
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setError('');
+    api.listTickets()
+      .then((result) => {
+        if (current) setTickets(result.tickets);
+      })
+      .catch((err) => {
+        if (current) setError(err.message || '暂时无法读取工单。');
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => { current = false; };
+  }, [revision, latestNotice]);
+
+  function select(id: string) {
+    setSelected(id);
+    setMobileDetail(true);
+    requestAnimationFrame(() => {
+      detailRef.current?.focus({ preventScroll: true });
+      detailRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function update(ticket: SupportTicket) {
+    setTickets((previous) => [ticket, ...previous.filter((item) => item.id !== ticket.id)]);
+    setRevision((version) => version + 1);
+  }
+
+  return (
+    <section className="gd-tickets" aria-labelledby="gd-ticket-heading">
+      <div className="gd-tickets-head">
+        <h2 id="gd-ticket-heading">我的工单</h2>
+        <Button
+          variant="ghost" size="sm" disabled={loading} aria-label="刷新工单进度"
+          onClick={() => setRevision((value) => value + 1)}
+        >
+          <RefreshCw size={15} aria-hidden="true" /> {loading ? '更新中…' : '刷新进度'}
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!loading && !error && !tickets.length && <p className="gd-tickets-empty">还没有工单。提交后可以在这里查看进度和回复。</p>}
+      {tickets.length > 0 && (
+        <div className={`ms-master-detail${mobileDetail && active ? ' has-selection' : ''}`}>
+          <div className="ms-master-pane">
+            <input
+              className="ms-input" type="search" aria-label="搜索我的工单" placeholder="搜索主题、分类或状态"
+              value={query} onChange={(event) => { setQuery(event.target.value); setMobileDetail(false); }}
+            />
+            {!matchesQuery.length && <p role="status">没有符合条件的工单。</p>}
+            <div className="gd-ticket-list">
+              {matchesQuery.map((ticket) => (
+                <button key={ticket.id} type="button" onClick={() => select(ticket.id)} aria-current={ticket.id === active?.id}>
+                  <strong>{ticket.subject}</strong>
+                  <span>
+                    <Badge tone={ticket.status === 'answered' ? 'success' : ticket.status === 'closed' ? 'neutral' : 'brand'}>
+                      {statuses[ticket.status]}
+                    </Badge>
+                    <time dateTime={ticket.updatedAt}>{formatRelativeTime(ticket.updatedAt)}</time>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          {active && (
+            <div className="ms-detail-pane" tabIndex={-1} ref={detailRef}>
+              <Button className="ms-master-detail-back" variant="ghost" size="sm" onClick={() => setMobileDetail(false)}>
+                <ArrowLeft size={16} /> 返回工单列表
+              </Button>
+              <TicketDetail key={active.id} ticket={active} revision={revision} update={update} />
+            </div>
+          )}
+        </div>
+      )}
+      <CreateTicket
+        userId={userId} open={createOpen} setOpen={setCreateOpen}
+        onCreated={(ticket) => {
+          setQuery('');
+          update(ticket);
+          select(ticket.id);
+        }}
+      />
+    </section>
+  );
+}
+
+function TicketDetail({ ticket, revision, update }: {
+  ticket: SupportTicket;
+  revision: number;
+  update: (ticket: SupportTicket) => void;
+}) {
+  const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [sending, setSending] = useState(false);
+  const { value: reply, setValue: setReply, clear } = usePersistentDraft(`support:${ticket.userId}:reply:${ticket.id}`);
+  const list = useRef<HTMLDivElement>(null);
+  const { notify } = useToast();
+  const finished = ticket.status === 'closed' || ticket.status === 'resolved';
+  const steps: SupportTicket['status'][] = ['open', 'in_progress', 'answered', ticket.status === 'closed' ? 'closed' : 'resolved'];
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setError('');
+    api.getTicketDetail(ticket.id)
+      .then((result) => {
+        if (current) setMessages(result.messages);
+      })
+      .catch((err) => {
+        if (current) setError(err.message || '暂时无法读取沟通记录。');
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => { current = false; };
+  }, [ticket.id, ticket.updatedAt, revision, retry]);
+
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [messages.length]);
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (sending || !reply.trim()) return;
+    setSending(true);
+    try {
+      const { message } = await api.replyTicket(ticket.id, reply.trim());
+      clear();
+      setMessages((previous) => [...previous, message]);
+      update({ ...ticket, status: 'open', updatedAt: message.createdAt });
+      orbPlay('mail');
+    } catch (err) {
+      notify({ tone: 'error', title: '回复发送失败', description: (err as Error).message });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <h3>{ticket.subject}</h3>
+        <p className="gd-ticket-meta">{categories[ticket.category]}　优先级 {priorities[ticket.priority]}　{formatRelativeTime(ticket.updatedAt)}更新</p>
+      </div>
+      <ol className="gd-ticket-progress" aria-label="工单处理进度">
+        {steps.map((step) => (
+          <li key={step} aria-current={step === ticket.status ? 'step' : undefined}>{statuses[step]}</li>
+        ))}
+      </ol>
+      {error && (
+        <div className="gd-help-results" role="alert">
+          {error}
+          <Button size="sm" onClick={() => setRetry((value) => value + 1)}>重新加载</Button>
+        </div>
+      )}
+      {loading && messages.length === 0 && <p role="status">正在读取沟通记录…</p>}
+      <div ref={list} className="gd-ticket-messages" role="log" aria-label="工单沟通记录" aria-busy={loading}>
+        {messages.map((message) => {
+          const support = message.authorId !== ticket.userId && message.authorRole === 'admin';
+          return (
+            <article key={message.id} className={support ? 'is-support' : undefined}>
+              <header>
+                <strong>{support ? `官方支持 · ${message.authorName}` : message.authorName}</strong>
+                <time dateTime={message.createdAt} title={new Date(message.createdAt).toLocaleString()}>{formatRelativeTime(message.createdAt)}</time>
+              </header>
+              <p>{message.body}</p>
+            </article>
+          );
+        })}
+      </div>
+      <form className="gd-ticket-reply" onSubmit={send} aria-busy={sending}>
+        <textarea
+          className="ms-textarea" rows={2} maxLength={6000} required disabled={sending} value={reply}
+          onChange={(event) => setReply(event.target.value)} placeholder="补充说明或回复支持人员" aria-label="回复工单"
+        />
+        <Button type="submit" variant="primary" disabled={!reply.trim() || sending}>
+          <Send size={15} /> {sending ? '发送中…' : finished ? '重新打开并回复' : '发送'}
+        </Button>
+      </form>
+    </>
+  );
+}
+
+function CreateTicket({ userId, open, setOpen, onCreated }: {
+  userId: string;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  onCreated: (ticket: SupportTicket) => void;
+}) {
+  const { notify } = useToast();
+  const { value: subject, setValue: setSubject, clear: clearSubject } = usePersistentDraft(`support:${userId}:subject`);
+  const { value: body, setValue: setBody, clear: clearBody } = usePersistentDraft(`support:${userId}:ticket-body`);
   const [category, setCategory] = useState<SupportTicket['category']>('bug');
   const [priority, setPriority] = useState<SupportTicket['priority']>('normal');
-  const [includeDiag, setIncludeDiag] = useState(true);
+  const [includeDiag, setIncludeDiag] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
-  const loadList = useCallback(async () => {
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (submitting || !subject.trim() || !body.trim()) return;
+    setSubmitting(true);
+    setError('');
     try {
-      const res = await api.listTickets();
-      const list = res.tickets || [];
-      setTickets(list);
-      setActiveId((prev) => (prev && list.some((x) => x.id === prev) ? prev : list[0]?.id || ''));
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    loadList();
-  }, [loadList]);
-
-  useEffect(() => {
-    if (!activeId) return;
-    api
-      .getTicketDetail(activeId)
-      .then((res) => setMessages(res.messages || []))
-      .catch(() => {});
-  }, [activeId]);
-
-  const handleCreate = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!subject.trim() || !body.trim()) return;
-    try {
-      const res = await api.createTicket({
+      const { ticket } = await api.createTicket({
         subject: subject.trim(),
         body: body.trim(),
         category,
         priority,
-        diagnostics: includeDiag
-          ? {
-              userAgent: navigator.userAgent,
-              viewport: `${window.innerWidth}x${window.innerHeight}`,
-              url: window.location.pathname,
-              theme: document.documentElement.dataset.theme,
-            }
-          : undefined,
+        diagnostics: includeDiag ? {
+          userAgent: navigator.userAgent,
+          viewport: `${window.innerWidth}x${window.innerHeight}`,
+          url: location.pathname,
+          theme: document.documentElement.dataset.theme,
+        } : undefined,
       });
-      setCreateOpen(false);
-      setSubject('');
-      clearBodyDraft();
+      clearSubject();
+      clearBody();
+      setCategory('bug');
+      setPriority('normal');
+      setIncludeDiag(false);
+      setOpen(false);
+      onCreated(ticket);
       orbPlay('mail');
-      notify({ tone: 'success', title: '工单已提交，支持团队会尽快回复' });
-      await loadList();
-      setActiveId(res.ticket.id);
-      setMessages(res.messages || []);
+      notify({ tone: 'success', title: '工单已提交' });
     } catch (err) {
-      notify({ tone: 'error', title: (err as Error).message });
+      setError((err as Error).message || '提交失败，请重试。');
+    } finally {
+      setSubmitting(false);
     }
-  };
-
-  const handleReply = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!activeId || !reply.trim()) return;
-    try {
-      const res = await api.replyTicket(activeId, reply.trim());
-      setReply('');
-      orbPlay('mail');
-      setMessages((prev) => [...prev, res.message]);
-    } catch (err) {
-      notify({ tone: 'error', title: (err as Error).message });
-    }
-  };
-
-  const activeTicket = tickets.find((t) => t.id === activeId);
+  }
 
   return (
-    <div className="ms-page">
-      <div className="ms-page-head">
-        <div className="ms-page-title-lockup">
-          <InlineOrbAvatar size={68} elevated initialAction="mail" clickAction="wink" openQuickChat label="支持中心 AI 顾问" />
-          <div>
-            <h1>工单帮助</h1>
-            <p>遇到问题或有新功能建议？随时提交附带基础运行环境信息的工单，或点击左侧星瓣先做自助排查。</p>
-          </div>
-        </div>
-        <Button variant="primary" onClick={() => setCreateOpen(true)}>
-          <Plus size={16} /> 提交新工单
-        </Button>
-      </div>
-
-      {/* Self-Service FAQ Quick Triage */}
-      <section className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <strong style={{ fontSize: '0.96rem' }}>高频自助排查指南</strong>
-          <div style={{ position: 'relative', width: 'min(260px, 100%)' }}>
-            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--ink-muted)' }} />
-            <input
-              className="ms-input"
-              style={{ paddingLeft: 30, paddingBlock: 6, fontSize: '0.84rem' }}
-              value={faqQuery}
-              onChange={(e) => setFaqQuery(e.target.value)}
-              placeholder="检索常见问题…"
-              aria-label="检索常见问题"
-            />
-          </div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 8 }}>
-          {SUPPORT_FAQS.filter((f) => {
-            const q = faqQuery.trim().toLowerCase();
-            return !q || `${f.q} ${f.a}`.toLowerCase().includes(q);
-          }).map((f) => (
-            <details key={f.q} className="ms-faq-item">
-              <summary>{f.q}</summary>
-              <p className="ms-hint" style={{ margin: '8px 0 0', lineHeight: 1.6 }}>{f.a}</p>
-            </details>
-          ))}
-        </div>
-      </section>
-
-      {tickets.length === 0 ? (
-        <div className="ms-card ms-card-pad" style={{ maxWidth: 560, width: '100%', margin: '12px auto' }}>
-          <EmptyState
-            icon={<HelpCircle size={32} />}
-            title="暂无提交记录"
-            description="遇到使用问题、积分疑问或有新功能想法？提交工单后，支持团队会第一时间跟进回复。"
-            action={
-              <Button variant="primary" onClick={() => setCreateOpen(true)}>
-                <Plus size={16} /> 提交新工单
-              </Button>
-            }
-          />
-        </div>
-      ) : (
-        <div className={`ms-master-detail ${mobileDetailOpen ? 'has-selection' : ''}`}>
-          <div className="ms-card ms-master-pane" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <strong>我的工单（{tickets.length}）</strong>
-            {tickets.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="ms-card ms-card-interactive"
-                style={{
-                  padding: 12,
-                  textAlign: 'left',
-                  borderColor: t.id === activeId ? 'var(--brand)' : 'var(--border-hairline)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-                onClick={() => {
-                  setActiveId(t.id);
-                  setMobileDetailOpen(true);
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <Badge tone={t.status === 'answered' || t.status === 'resolved' ? 'success' : t.status === 'closed' ? 'neutral' : 'brand'}>
-                    {TICKET_STATUS_LABEL[t.status] || t.status}
-                  </Badge>
-                  <span className="ms-hint">{formatRelativeTime(t.updatedAt)}</span>
-                </div>
-                <strong style={{ fontSize: '0.92rem' }}>{t.subject}</strong>
-              </button>
-            ))}
-          </div>
-
-          <div className="ms-card ms-card-pad ms-detail-pane" style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 360 }}>
-            {activeTicket ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ms-master-detail-back"
-                  onClick={() => setMobileDetailOpen(false)}
-                >
-                  <ArrowLeft size={14} /> 返回工单列表
-                </Button>
-                <div style={{ borderBottom: '1px solid var(--border-hairline)', paddingBottom: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <Badge tone="brand">{TICKET_CAT_LABEL[activeTicket.category] || activeTicket.category}</Badge>
-                    <Badge>{TICKET_PRI_LABEL[activeTicket.priority] || activeTicket.priority}</Badge>
-                    <Badge tone="info">{TICKET_STATUS_LABEL[activeTicket.status] || activeTicket.status}</Badge>
-                  </div>
-                  <h2 style={{ margin: 0, fontSize: '1.1rem' }}>{activeTicket.subject}</h2>
-                  <ol className="ms-ticket-stepper" aria-label="工单处理进度">
-                    {TICKET_STEPS.map((st, idx) => {
-                      const activeStep = ticketStepIndex(activeTicket.status);
-                      const done = idx <= activeStep;
-                      return (
-                        <li key={st.id} className={done ? 'is-done' : ''}>
-                          <span className="ms-step-dot" aria-hidden="true">
-                            {done ? <CheckCircle2 size={12} /> : idx + 1}
-                          </span>
-                          <span>{st.label}</span>
-                        </li>
-                      );
-                    })}
-                  </ol>
-                </div>
-
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 360, overflowY: 'auto' }}>
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className="ms-card"
-                      style={{
-                        padding: 12,
-                        background: m.authorRole === 'admin' ? 'var(--brand-soft)' : 'var(--bg-subtle)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--ink-muted)', marginBottom: 4 }}>
-                        <strong>{m.authorName} {m.authorRole === 'admin' ? '(官方支持)' : ''}</strong>
-                        <span>{formatRelativeTime(m.createdAt)}</span>
-                      </div>
-                      <div style={{ fontSize: '0.88rem', whiteSpace: 'pre-wrap' }}>{m.body}</div>
-                    </div>
-                  ))}
-                </div>
-
-                <form onSubmit={handleReply} style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    className="ms-input"
-                    value={reply}
-                    onChange={(e) => setReply(e.target.value)}
-                    placeholder="补充说明或回复支持人员…"
-                    aria-label="回复工单"
-                  />
-                  <Button type="submit" variant="primary" disabled={!reply.trim()}>
-                    <Send size={15} /> 发送
-                  </Button>
-                </form>
-              </>
-            ) : (
-              <EmptyState
-                icon={<MessageSquare size={28} />}
-                title="选择左侧工单查看沟通记录"
-                description="每条工单支持多轮沟通，并可附带基础运行环境信息帮助快速定位问题。"
-              />
-            )}
-          </div>
-        </div>
-      )}
-
-      <Modal open={createOpen} onOpenChange={setCreateOpen} title="提交支持工单">
-        <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <Modal
+      open={open} onOpenChange={(next) => { if (!submitting) setOpen(next); }}
+      title="提交支持工单" description="请写下遇到的问题或建议。"
+    >
+      <form className="gd-ticket-form" onSubmit={submit} aria-busy={submitting}>
+        <fieldset disabled={submitting}>
           <div className="ms-field">
-            <label className="ms-label" htmlFor="tk-sub">问题或建议主题</label>
-            <input id="tk-sub" className="ms-input" required value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="一句话描述遇到的现象" />
+            <label className="ms-label" htmlFor="tk-sub">工单主题</label>
+            <input
+              id="tk-sub" className="ms-input" required maxLength={140} value={subject}
+              onChange={(event) => setSubject(event.target.value)} placeholder="用一句话描述问题"
+            />
           </div>
           <div className="ms-form-grid-2">
             <div className="ms-field">
               <label className="ms-label" htmlFor="tk-cat">分类</label>
-              <select id="tk-cat" className="ms-select" value={category} onChange={(e) => setCategory(e.target.value as SupportTicket['category'])}>
-                <option value="bug">故障反馈</option>
-                <option value="feature">功能建议</option>
-                <option value="billing">积分与方案</option>
-                <option value="account">账号安全</option>
-                <option value="other">其他</option>
+              <select id="tk-cat" className="ms-select" value={category} onChange={(event) => setCategory(event.target.value as SupportTicket['category'])}>
+                {Object.entries(categories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select>
             </div>
             <div className="ms-field">
               <label className="ms-label" htmlFor="tk-pri">优先级</label>
-              <select id="tk-pri" className="ms-select" value={priority} onChange={(e) => setPriority(e.target.value as SupportTicket['priority'])}>
-                <option value="low">低</option>
-                <option value="normal">普通</option>
-                <option value="high">高</option>
-                <option value="urgent">紧急</option>
+              <select id="tk-pri" className="ms-select" value={priority} onChange={(event) => setPriority(event.target.value as SupportTicket['priority'])}>
+                {Object.entries(priorities).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select>
             </div>
           </div>
           <div className="ms-field">
             <label className="ms-label" htmlFor="tk-body">详细描述</label>
-            <textarea id="tk-body" className="ms-textarea" required value={body} onChange={(e) => setBody(e.target.value)} placeholder="请描述操作步骤、预期结果与实际表现…" />
+            <textarea
+              id="tk-body" className="ms-textarea" rows={5} required maxLength={6000} value={body}
+              onChange={(event) => setBody(event.target.value)} placeholder="操作步骤、预期结果和实际表现"
+            />
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
-            <input type="checkbox" checked={includeDiag} onChange={(e) => setIncludeDiag(e.target.checked)} />
-            附带基础运行环境信息（浏览器视口与页面路径，不含任何密钥）
+          <label className="gd-ticket-diag">
+            <input type="checkbox" checked={includeDiag} onChange={(event) => setIncludeDiag(event.target.checked)} />
+            附带浏览器信息、窗口尺寸、页面路径和主题
           </label>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>取消</Button>
-            <Button type="submit" variant="primary">提交工单</Button>
+          {error && <p role="alert">{error}</p>}
+          <div className="gd-ticket-actions">
+            <Button onClick={() => setOpen(false)}>取消</Button>
+            <Button type="submit" variant="primary" disabled={!subject.trim() || !body.trim()}>{submitting ? '提交中…' : '提交工单'}</Button>
           </div>
-        </form>
-      </Modal>
-    </div>
+        </fieldset>
+      </form>
+    </Modal>
   );
 }

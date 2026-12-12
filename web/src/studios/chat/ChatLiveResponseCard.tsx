@@ -153,7 +153,7 @@ export function ChatLiveResponseCard({
           </div>
 
           {stepsExpanded && steps.length > 0 && (
-            <div className="ms-step-timeline" aria-label="思考与执行过程">
+            <div className="ms-step-timeline" role="group" aria-label="思考与执行过程">
               {steps.slice(-6).map((st, idx, arr) => (
                 <div key={`${st.time}-${idx}`} className={`ms-step-row ${idx === arr.length - 1 ? 'is-current' : ''}`}>
                   <span className="ms-step-row-label">
@@ -210,7 +210,7 @@ export function ChatLiveResponseCard({
               )}
             </div>
 
-            <div className="ms-live-milestones" aria-label="执行阶段">
+            <div className="ms-live-milestones" role="group" aria-label="执行阶段">
               {milestones.map((label, idx) => {
                 const done = idx < stage.stepIndex;
                 const active = idx === stage.stepIndex;
@@ -252,7 +252,7 @@ export function ChatLiveResponseCard({
         </div>
 
         {stepsExpanded && steps.length > 0 && (
-          <div className="ms-step-timeline" aria-label="详细执行步骤">
+          <div className="ms-step-timeline" role="group" aria-label="详细执行步骤">
             {steps.slice(-6).map((st, idx, arr) => (
               <div key={`${st.time}-${idx}`} className={`ms-step-row ${idx === arr.length - 1 ? 'is-current' : ''}`}>
                 <span className="ms-step-row-label">

@@ -1,9 +1,16 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { AppStoreProvider, AudioPlayerProvider, ThemeProvider, ToastProvider, useAuth, useProjects } from './core/store';
 import { lazyWithRetry } from './core/lazyWithRetry';
-import { preloadRoute, routeLoaders } from './core/routePreload';
+import { routeLoaders } from './core/routePreload';
 import { I18nProvider } from './core/i18n';
-import { RouterProvider, routePageTitle, useRouter } from './core/router';
+import { RouterProvider, useRouter } from './core/router';
+import { observeShowcase } from './core/showcaseMetrics';
+import { GlobalAudioPlayer } from './ui/GlobalAudioPlayer';
+import { OrbPreferencesSync } from './orb/OrbPreferencesSync';
+import { OrbAvatarHost } from './orb/OrbAvatarHost';
+import { ProjectLocationSync } from './navigation/ProjectLocationSync';
+import { MobileBottomNav } from './mobile/MobileBottomNav';
+import { HomePage } from './pages/HomePage';
 import { ToastStack } from './ui/ToastStack';
 import { TooltipProvider } from './ui/Tooltip';
 import { ErrorBoundary } from './ui/ErrorBoundary';
@@ -14,7 +21,6 @@ import { useMobileMode } from './mobile/useMobileMode';
 const PublicShowcase = lazyWithRetry(() => import('./showcase/PublicShowcase'), 'showcase');
 const Production = lazyWithRetry(() => import('./production/Production'), 'production');
 const DesktopAppShell = lazyWithRetry(() => import('./shells/AppShell').then((m) => ({ default: m.AppShell })), 'desktop-shell');
-const DesktopHomePage = lazyWithRetry(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })), 'desktop-home');
 const MobileRoot = lazyWithRetry(() => import('./mobile/MobileRoot').then((m) => ({ default: m.MobileRoot })), 'mobile-root');
 const MobileAuthView = lazyWithRetry(() => import('./mobile/MobileAuthView').then((m) => ({ default: m.MobileAuthView })), 'mobile-auth');
 
@@ -34,41 +40,15 @@ const StudioWorkspace = lazyWithRetry(routeLoaders.studio, 'studio-workspace');
 const AdminConsolePage = lazyWithRetry(routeLoaders.admin, 'admin-console');
 
 function AppRouterView() {
-  const { booting, user, preferences } = useAuth();
+  const { booting, user } = useAuth();
   const { projects } = useProjects();
   const { route, navigate } = useRouter();
   const isMobile = useMobileMode();
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   useEffect(() => {
-    if (!user || isMobile) return;
-    // Idle prefetch StudioWorkspace so first project entry is instant and resilient
-    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-    let timer: number | undefined;
-    let idleId: number | undefined;
-    const warm = () => {
-      preloadRoute('studio');
-    };
-    if (typeof w.requestIdleCallback === 'function') {
-      idleId = w.requestIdleCallback(warm, { timeout: 2500 });
-    } else {
-      timer = window.setTimeout(warm, 2200);
-    }
-    return () => {
-      if (idleId !== undefined && typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleId);
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [user]);
-
-  useEffect(() => {
-    if (!booting && (route.page==='discover'||(!user && route.page==='home'))) {
-      document.title = '果冻AI · 从灵感到一整套作品';
-    } else if (!booting && user && route.page === 'produce') {
-      document.title = routePageTitle(route);
-    } else if (!booting && (!user || route.page === 'auth') && route.page !== 'share' && route.page !== 'download' && route.page !== 'policy') {
-      document.title = '账号登录 · 果冻AI';
-    }
-  }, [booting, user, route]);
+    if (!booting) observeShowcase(route.page, user?.id);
+  }, [booting, user?.id, route.page]);
 
   useEffect(() => {
     const nextScene: OrbSceneKind =
@@ -80,20 +60,11 @@ function AppRouterView() {
     setOrbScene(nextScene);
   }, [route]);
 
-  useEffect(() => {
-    if (
-      !isMobile &&
-      user &&
-      preferences?.onboarding &&
-      !preferences.onboarding.completed &&
-      !preferences.onboarding.skipped &&
-      route.page === 'home'
-    ) {
-      setOnboardingOpen(true);
-    }
-  }, [isMobile, user, preferences, route.page]);
+  const query = new URLSearchParams(location.search);
+  if (route.page === 'home' && (user || !query.has('invite'))) {
+    return <><HomePage />{isMobile && <MobileBottomNav />}</>;
+  }
 
-  // Public unauthenticated routes
   if (route.page === 'policy') {
     return (
       <Suspense fallback={<PageSkeleton variant="boot" label="正在载入法律与隐私说明…" />}>
@@ -116,20 +87,25 @@ function AppRouterView() {
     );
   }
 
-  if (booting) {
-    return <PageSkeleton variant="boot" label="正在连接果冻AI 工作空间…" />;
-  }
-
-  if (route.page==='discover' || (!user && route.page==='home' && !new URLSearchParams(location.search).has('invite'))) {
+  if (route.page === 'discover') {
     return <Suspense fallback={<PageSkeleton variant="boot" label="正在打开作品库…" />}>
-      <PublicShowcase discover={route.page==='discover'} signedIn={!!user}
+      <PublicShowcase discover caseId={route.caseId} signedIn={!!user}
         onWorkspace={()=>navigate(user?{page:'home'}:{page:'auth'})}
-        onLogin={()=>navigate({page:'auth'})}
+        onLogin={() => navigate(`/auth?returnTo=${encodeURIComponent(location.pathname + location.search)}`)}
         onStart={seed=>{
           sessionStorage.setItem('gdai:production',JSON.stringify(seed));
           if (!user) sessionStorage.setItem('gdai:return-to','/produce');
           navigate(user?{page:'produce'}:{page:'auth'});
         }}/>
+      {isMobile && <MobileBottomNav />}
+    </Suspense>;
+  }
+  if (booting) {
+    return <PageSkeleton variant="boot" label="正在连接果冻AI 工作空间…" />;
+  }
+  if (!user && route.page === 'support') {
+    return <Suspense fallback={<PageSkeleton variant="boot" label="正在打开帮助…" />}>
+      <SupportPage />
     </Suspense>;
   }
   if(user && route.page==='produce'){
@@ -147,10 +123,9 @@ function AppRouterView() {
   }
 
   const useMobileShell = isMobile && (
-    route.page === 'home' ||
     route.page === 'projects' ||
     (route.page === 'settings' && route.section === 'account') ||
-    (route.page === 'studio' && ['chat', 'image', 'speech'].includes(route.studio))
+    (route.page === 'studio' && query.get('view') !== 'studio' && ['chat', 'image', 'speech'].includes(route.studio))
   );
   if (useMobileShell) {
     return (
@@ -162,8 +137,6 @@ function AppRouterView() {
 
   const crumbLabel = (() => {
     switch (route.page) {
-      case 'home':
-        return '开始创作';
       case 'projects':
         return '项目库';
       case 'resources':
@@ -198,12 +171,11 @@ function AppRouterView() {
           <Suspense
             fallback={
               <PageSkeleton
-                variant={route.page === 'studio' ? 'studio' : route.page === 'home' ? 'workspace' : 'list'}
+                variant={route.page === 'studio' ? 'studio' : 'list'}
                 label="正在按需载入模块…"
               />
             }
           >
-            {route.page === 'home' && <DesktopHomePage />}
             {route.page === 'projects' && <ProjectsPage />}
             {route.page === 'resources' && <ResourcesPage />}
             {route.page === 'marketplace' && <MarketplacePage />}
@@ -239,7 +211,11 @@ export function App() {
               <TooltipProvider>
                 <RouterProvider>
                   <AppStoreProvider>
+                    <OrbPreferencesSync />
+                    <OrbAvatarHost />
+                    <ProjectLocationSync />
                     <AppRouterView />
+                    <GlobalAudioPlayer />
                     <ToastStack />
                   </AppStoreProvider>
                 </RouterProvider>
