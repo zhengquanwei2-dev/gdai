@@ -142,7 +142,7 @@ export async function handlePublicDocument(req, res, url, entry) {
         .replace('<div id="root"></div>', () => `<div id="root">${content}</div>`)
     : `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
         <meta name="color-scheme" content="light dark"><link rel="icon" href="/favicon-jelly.svg" type="image/svg+xml">
-        ${head}<script>try{document.documentElement.dataset.theme=localStorage.getItem('gdai:theme')||'system'}catch{}</script>
+        ${head}<script>try{const d=document.documentElement.dataset;d.theme=localStorage.getItem('gdai:theme')||'system';d.motion=localStorage.getItem('gdai:motion')||localStorage.getItem('moshu:motion')||'system'}catch{}</script>
         <script src="/showcase-metrics.js" defer></script></head><body>${content}</body></html>`;
   return respond(req, res, html, htmlType, 200, page.item ? 'no-store' : 'no-cache');
 }

@@ -1,1 +1,0 @@
-import{An as e,Rt as t,St as n,Wt as r,a as i,cn as a,xt as o}from"./lucide-vendor-CVCO-lDz.js";import{T as s}from"./index-C-lRqvEA.js";var c={chat:n,image:r,speech:o,code:e,workflow:i,canvas:t,files:a},l=Object.keys(s).map(e=>({studio:e,label:s[e],icon:c[e]}));export{l as t};

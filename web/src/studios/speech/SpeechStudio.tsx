@@ -1236,7 +1236,8 @@ export function SpeechStudio({
           const assetId = matchedTask?.assetId;
           const audioUrl = matchedTask?.audioUrl;
           return (
-            <article key={p.id} className="ms-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <article key={p.id} className="ms-card" data-speaking={auditionId === p.id || undefined}
+              style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                 <div className="speech-row">
                   <Badge tone="brand">#{idx + 1}</Badge>

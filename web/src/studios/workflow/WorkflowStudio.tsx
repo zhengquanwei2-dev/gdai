@@ -1132,7 +1132,7 @@ export function WorkflowStudio({
                         </Button>
                       )}
                     </div>
-                    <h2 style={{ margin: '8px 0 2px', fontSize: '1rem' }}>
+                    <h2 key={selectedNodeId} style={{ margin: '8px 0 2px', fontSize: '1rem' }}>
                       {selectedNode._meta?.title || selectedNode.class_type}
                     </h2>
                     <div className="ms-hint">{selectedNode.class_type}</div>
@@ -1293,6 +1293,7 @@ export function WorkflowStudio({
       {/* Live Workflow Output Strip (Auto-synced when ComfyUI finishes) */}
       {workflowOutputs.length > 0 && (
         <div
+          className="wf-outputs"
           style={{
             display: 'flex',
             alignItems: 'center',

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Download, RotateCcw } from 'lucide-react';
 import { copyText } from '../core/clipboard';
 import { readBrandStorage, writeBrandStorage } from '../core/storage';
+import { useTheme } from '../core/store';
 import { init, loadImg, paint } from '../production/art';
 import { trackShowcase, type ShowcaseCase, type ShowcaseSeed } from './catalog';
 import { categoryLabel } from './DiscoveryGrid';
@@ -95,7 +96,10 @@ export function ShowcaseEditor({ item, signedIn, onStart }: {
     return () => controller.abort();
   }, [item, attempt]);
 
-  const html = useMemo(() => media && buildShowcaseHtml(published, { ...media, welcomeAudio }), [published, media]);
+  const { motionPref } = useTheme();
+  const html = useMemo(() => media && buildShowcaseHtml(published, {
+    ...media, welcomeAudio, reducedMotion: motionPref === 'reduced',
+  }), [published, media, motionPref]);
 
   function update(patch: Partial<ShowcaseSeed>) {
     const next = { ...draft, ...patch };

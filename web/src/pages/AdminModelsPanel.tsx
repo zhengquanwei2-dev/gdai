@@ -513,7 +513,7 @@ export function AdminModelsPanel({
                 return (
                   <article
                     key={p.id}
-                    className="ms-card ms-card-pad"
+                    className="ms-card ms-card-pad admin-model-card"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -769,7 +769,7 @@ export function AdminModelsPanel({
                 return (
                   <section
                     key={role}
-                    className="ms-card ms-card-pad"
+                    className="ms-card ms-card-pad admin-model-card"
                     aria-label={title}
                     style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
                   >

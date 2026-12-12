@@ -1,3 +1,4 @@
+import { useExitPresence } from '../core/motion';
 import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight, ArrowUpRight, AudioLines, ChevronDown, ChevronRight, Clock3, Compass,
@@ -62,7 +63,7 @@ function Inspiration() {
       <div className="gd-cover-grid">
         {cards.map((item, index) => (
           <HomeLink key={item.id} to={{ page: 'discover', caseId: item.id }} className="gd-example">
-            <div className="gd-print" style={{ backgroundColor: item.palette[0] }}>
+            <div className="gd-print" key={kind} style={{ backgroundColor: item.palette[0] }}>
               <img src={item.cover} loading={index < 4 ? 'eager' : 'lazy'} width="620" height="420" alt="" />
               {item.kind === 'audio' && <span className="gd-listen"><Headphones size={18} />试听</span>}
             </div>
@@ -104,13 +105,17 @@ export function HomePage() {
   const [trial, setTrial] = useState<Trial | null>(null);
   const [draft, setDraft] = useState(readQuickDraft);
   const [panel, setPanel] = useState<'assistant' | 'studios' | 'account' | null>(initial.studio ? 'studios' : null);
+  const visiblePanel = useExitPresence(panel);
+  const visibleTrial = useExitPresence(trial);
   const [dragging, setDragging] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const jelly = useRef<HTMLDivElement>(null);
   const mascotSlot = useRef<HTMLDivElement>(null);
   const brandSlot = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const selected = modes.find(item => item.key === mode) || modes[0];
+  const hasContent = !!(prompt.trim() || image);
 
   useEffect(() => {
     const refresh = () => setDraft(readQuickDraft());
@@ -147,30 +152,54 @@ export function HomePage() {
   }, [initial.resumeId, notify]);
 
   useLayoutEffect(() => {
-    if (route.page !== 'home') return;
+    const host = root.current;
+    const avatar = jelly.current;
+    const origin = mascotSlot.current;
+    const brand = brandSlot.current;
+    if (route.page !== 'home' || !host || !avatar || !origin || !brand) return;
+    let frame = 0;
+    let docked: boolean | undefined;
+    let lastTransform = '';
     const update = () => {
-      if (!root.current || !mascotSlot.current || !brandSlot.current) return;
-      const source = mascotSlot.current.getBoundingClientRect();
-      const target = brandSlot.current.getBoundingClientRect();
-      const docked = source.top < target.top + 12;
+      frame = 0;
+      const source = origin.getBoundingClientRect();
+      const target = brand.getBoundingClientRect();
+      // Switch just before the title slides under the header. A small dead band
+      // keeps a trackpad resting near the edge from reversing the trip repeatedly.
+      const next = source.top <= target.bottom + (docked ? 22 : 14);
+      if (docked !== next) {
+        if (docked !== undefined && document.documentElement.dataset.motion !== 'reduced' &&
+          window.matchMedia('(prefers-reduced-motion: no-preference)').matches) avatar.dataset.moving = 'true';
+        docked = next;
+        host.dataset.docked = String(docked);
+      }
       const anchor = docked ? target : source;
-      const host = root.current;
-      host.style.setProperty('--jelly-x', `${anchor.left + anchor.width / 2 - 38}px`);
-      host.style.setProperty('--jelly-y', `${anchor.top + anchor.height / 2 - 38}px`);
-      host.style.setProperty('--jelly-zoom', `${anchor.width / 76}`);
-      host.dataset.docked = String(docked);
+      const x = anchor.left + anchor.width / 2 - 38;
+      const y = anchor.top + anchor.height / 2 - 38;
+      const transform = `translate3d(${x}px, ${y}px, 0) scale(${anchor.width / 76})`;
+      if (lastTransform !== transform) {
+        avatar.style.transform = transform;
+        lastTransform = transform;
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const settle = (event: TransitionEvent) => {
+      if (event.target === avatar && event.propertyName === 'transform') delete avatar.dataset.moving;
     };
     update();
-    const observer = new ResizeObserver(update);
-    for (const element of [root.current, mascotSlot.current, brandSlot.current]) {
-      if (element) observer.observe(element);
-    }
-    window.addEventListener('scroll', update, { passive: true, capture: true });
-    window.addEventListener('resize', update);
+    const observer = new ResizeObserver(schedule);
+    for (const element of [host, origin, brand]) observer.observe(element);
+    avatar.addEventListener('transitionend', settle);
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('resize', schedule);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
-      window.removeEventListener('scroll', update, true);
-      window.removeEventListener('resize', update);
+      avatar.removeEventListener('transitionend', settle);
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
     };
   }, [route]);
 
@@ -235,13 +264,13 @@ export function HomePage() {
           </div>
         </div>
       </header>
-      <div className="gd-home-jelly">
+      <div className="gd-home-jelly" ref={jelly}>
         <InlineOrbAvatar scene="home" size={76} label="小果冻创作助手与形象设置" onClick={() => setPanel('assistant')} />
       </div>
       <main id="ms-main-content" tabIndex={-1}>
         <section className="gd-create" aria-labelledby="gd-home-title">
           <div className="gd-hello"><div ref={mascotSlot} className="gd-jelly-slot" /><h1 id="gd-home-title">今天想做点什么？</h1></div>
-          <form className="gd-composer" data-dragging={dragging} onSubmit={e => { e.preventDefault(); tryNow(); }}
+          <form className="gd-composer" data-dragging={dragging} data-ready={hasContent} onSubmit={e => { e.preventDefault(); tryNow(); }}
             onDragOver={e => { e.preventDefault(); setDragging(true); }}
             onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
             onDrop={e => { e.preventDefault(); setDragging(false); selectImage(e.dataTransfer.files[0]); }}>
@@ -267,7 +296,7 @@ export function HomePage() {
               <button type="button" aria-label="小果冻帮我改" onClick={() => setPanel('assistant')}>
                 <Sparkles size={18} /><span>帮我改</span>
               </button>
-              <button type="submit" className="gd-create-btn">{prompt.trim() || image ? '免费试做' : '试试示例'} <ArrowRight size={18} /></button>
+              <button type="submit" className="gd-create-btn"><span key={String(hasContent)}>{hasContent ? '免费试做' : '试试示例'}</span> <ArrowRight size={18} /></button>
             </div>
           </form>
           <div className="gd-modes" role="group" aria-label="作品类型">
@@ -299,10 +328,10 @@ export function HomePage() {
         <a href="/terms">使用条款</a><a href="/privacy">隐私说明</a><a href="/ai-disclaimer">AI 声明</a>
       </footer>
       <Suspense fallback={<div role="status" className="gd-home-loading"><LoaderCircle size={17} />正在打开…</div>}>
-        {trial && <QuickCreate {...trial} onClose={() => { setTrial(null); setDraft(readQuickDraft()); }} />}
-        {panel === 'assistant' && <HomeAssistant prompt={prompt} hasImage={!!image} mode={mode}
+        {visibleTrial && <QuickCreate {...visibleTrial} open={!!trial} onClose={() => { setTrial(null); setDraft(readQuickDraft()); }} />}
+        {visiblePanel === 'assistant' && <HomeAssistant open={!!panel} prompt={prompt} hasImage={!!image} mode={mode}
           onClose={() => setPanel(null)} onApply={value => { setPrompt(value); setPanel(null); requestAnimationFrame(() => input.current?.focus()); }} />}
-        {(panel === 'studios' || panel === 'account') && <StudioLauncher key={panel} account={panel === 'account'}
+        {(visiblePanel === 'studios' || visiblePanel === 'account') && <StudioLauncher open={!!panel} key={visiblePanel} account={visiblePanel === 'account'}
           input={{ prompt, mode, image }} selected={initial.studio && studioOptions.find(studio => studio.id === initial.studio)?.id}
           onClose={() => setPanel(null)} openAssistant={() => setPanel('assistant')} />}
       </Suspense>

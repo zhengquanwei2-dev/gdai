@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId } from 'react';
+import { useTabMotion } from '../core/motion';
 import { JellyMascotMark } from './JellyMascotMark';
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -127,16 +128,7 @@ export function SegmentedTabs<T extends string>({
   ariaLabel: string;
   onPreload?: (value: T) => void;
 }) {
-  const listRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const selected = list.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (selected && typeof selected.scrollIntoView === 'function') {
-      selected.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
-    }
-  }, [value]);
+  const listRef = useTabMotion(value);
 
   return (
     <div ref={listRef} className="ms-tabs" role="tablist" aria-label={ariaLabel}>

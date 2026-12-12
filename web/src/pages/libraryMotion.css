@@ -1,0 +1,80 @@
+/* These persistent cues also work when animations are disabled. */
+.gd-projects .gd-library-results > article[data-selected],
+.gd-market-audio[data-playing],
+.gd-plugins > [aria-busy="true"] {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+.gd-library-results > tr[data-selected] { background-color: var(--brand-soft); }
+.gd-library-results > .ms-card[data-removing] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.gd-library-results > tr[data-removing] { background-color: var(--danger-soft); }
+.gd-skills details[open] summary { color: var(--brand); }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes gd-library-arrive {
+    from { opacity: .48; translate: 0 5px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @keyframes gd-library-check {
+    from { scale: .74; }
+    55% { scale: 1.15; }
+    to { scale: 1; }
+  }
+  /* Limit entrance effects to the leading results. Retain the existing keys so
+     filtering keeps focus, media playback and expanded skill descriptions. */
+  :root:not([data-motion="reduced"]) :is(
+    .gd-library-results > :nth-child(-n + 6),
+    .gd-discovered-tools, .gd-projects > .ms-batch-bar
+  ) {
+    animation: gd-library-arrive var(--gd-time-move) var(--gd-ease-out) backwards;
+  }
+  :root:not([data-motion="reduced"]) .gd-library-results > :is(:nth-child(2), :nth-child(3)) {
+    animation-delay: 24ms;
+  }
+  :root:not([data-motion="reduced"]) .gd-library-results > :is(:nth-child(4), :nth-child(5), :nth-child(6)) {
+    animation-delay: 48ms;
+  }
+  :root:not([data-motion="reduced"]) :is(
+    .gd-skills > article, .gd-plugins > .ms-card, .gd-market-audio,
+    .gd-library-results > tr, .gd-skills summary, .gd-file-caption strong
+  ) {
+    transition: color var(--gd-time-press) var(--gd-ease-out),
+                border-color var(--gd-time-move) var(--gd-ease-out),
+                background-color var(--gd-time-move) var(--gd-ease-out),
+                box-shadow var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) :is(
+    .gd-project-cover [aria-pressed="true"] > svg,
+    .gd-project-cover .ms-badge-bronze,
+    .gd-market-grid [aria-pressed="true"] .gd-market-heart,
+    .gd-library-results .gd-file-check input:checked
+  ) {
+    animation: gd-library-check var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-market-heart {
+    transition: fill var(--gd-time-press) var(--gd-ease-out), color var(--gd-time-press) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) :is(
+    .gd-project-cover > img, .gd-project-cover > div > svg, .gd-market-grid > article > img
+  ) {
+    transition: scale var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-motion="reduced"]) :is(.gd-project-cover:hover > img, .gd-market-grid > article:hover > img) {
+      scale: 1.035;
+    }
+    :root:not([data-motion="reduced"]) .gd-project-cover:hover > div > svg { scale: 1.1; }
+    :root:not([data-motion="reduced"]) .gd-file-caption:hover strong { color: var(--brand); }
+  }
+  :root:not([data-motion="reduced"]) .gd-market-viewport {
+    transition: background-color var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-market-viewport iframe {
+    transition: border-radius var(--gd-time-reveal) var(--gd-ease-out),
+                border-color var(--gd-time-move) var(--gd-ease-out),
+                width var(--gd-time-reveal) var(--gd-ease-out);
+  }
+}

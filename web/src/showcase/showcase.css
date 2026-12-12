@@ -941,3 +941,76 @@
   .gd-showcase-detail-nav .gd-showcase-btn {min-width: 40px}
   .gd-showcase-title h1 {font-size: 23px}
 }
+
+@keyframes gd-case-reveal {
+  from { opacity: .54; translate: 0 4px; }
+}
+@keyframes gd-case-meter {
+  from { transform: scaleY(.28); }
+  to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .gd-showcase :is(.gd-showcase-filters button, .gd-preview-choices button, .gd-showcase-save, .gd-showcase-btn, .gd-showcase-search) {
+    transition: color var(--gd-time-press), background-color var(--gd-time-move), border-color var(--gd-time-press), scale var(--gd-time-press) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-search:focus-within { color: var(--gd-brand); }
+  :root:not([data-motion="reduced"]) .gd-showcase :is(.gd-showcase-save, .gd-showcase-filters button, .gd-preview-choices button, .gd-showcase-btn):active:not(:disabled) {
+    scale: .975;
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-showcase-tools button, .gd-showcase-save, .gd-showcase-toolbar button)[aria-pressed] svg {
+    transition: scale var(--gd-time-move) var(--gd-ease-spring);
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-showcase-tools button, .gd-showcase-save, .gd-showcase-toolbar button)[aria-pressed=true] svg {
+    scale: 1.12;
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-card:nth-child(-n+4) .gd-showcase-card-art {
+    animation: gd-case-reveal var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-card-button {
+    transition: box-shadow var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-card-art > img {
+    transition: transform var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-play,
+  :root:not([data-motion="reduced"]) .gd-showcase-detail-nav > a svg {
+    transition: translate var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-detail-nav > a:is(:hover, :focus-visible) svg {
+    translate: -3px 0;
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-showcase-title, .gd-showcase-report, .gd-showcase-feedback:not(:empty), .gd-showcase-navlinks.active) {
+    animation: gd-case-reveal var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-stage > :is(canvas, iframe, .gd-social-preview, .gd-showcase-file-image) {
+    transition: opacity var(--gd-time-move) var(--gd-ease-out);
+    @starting-style { opacity: .6; }
+  }
+  :root:not([data-motion="reduced"]) .gd-audio-meter {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 14px;
+  }
+  :root:not([data-motion="reduced"]) .gd-audio-meter i {
+    width: 2px;
+    height: 100%;
+    border-radius: 2px;
+    background: currentColor;
+    animation: gd-case-meter 440ms ease-in-out infinite alternate;
+  }
+  :root:not([data-motion="reduced"]) .gd-audio-meter i:nth-child(2) { animation-delay: -260ms; }
+  :root:not([data-motion="reduced"]) .gd-audio-meter i:nth-child(3) { animation-delay: -540ms; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  :root:not([data-motion="reduced"]) .gd-showcase-card-button:is(:hover, :focus-visible) {
+    box-shadow: 0 0 0 1px var(--gd-brand), 0 8px 22px -10px #183d3040;
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-card-button:is(:hover, :focus-visible) .gd-showcase-card-art > img {
+    transform: scale(1.032);
+  }
+  :root:not([data-motion="reduced"]) .gd-showcase-card-button:is(:hover, :focus-visible) .gd-showcase-play {
+    translate: 0 -2px;
+  }
+}

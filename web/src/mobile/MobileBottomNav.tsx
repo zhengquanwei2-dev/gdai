@@ -1,3 +1,4 @@
+import { useMobileIndicator } from '../core/motion';
 import { Compass, FolderClosed, Sparkles, UserRound } from 'lucide-react';
 import { isPlainLeftClick, routeToPath, useRouter, type AppRoute } from '../core/router';
 import { useAuth, useNotifications } from '../core/store';
@@ -22,8 +23,9 @@ export function MobileBottomNav() {
   const { route, navigate } = useRouter();
   const { unreadNotifications } = useNotifications();
   const active = activePage(route.page);
+  const nav = useMobileIndicator(active);
   return (
-    <nav className="gdai-mobile-nav" aria-label="底部主导航">
+    <nav ref={nav} className="gdai-mobile-nav" aria-label="底部主导航">
       {tabs.map(({ label, icon: Icon, to }) => {
         const selected = active === to.page;
         const unread = to.page === 'settings' && unreadNotifications > 0;

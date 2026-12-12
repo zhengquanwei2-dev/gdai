@@ -22,7 +22,7 @@ export function GlobalAudioPlayer() {
     : `${timestamp(currentTime)} / ${duration ? timestamp(duration) : '–:––'}`;
   const rates = speeds.includes(playbackRate) ? speeds : [...speeds, playbackRate].sort((a, b) => a - b);
   return (
-    <section className="gdai-audio-player" aria-label="全局音频播放器">
+    <section className="gdai-audio-player" data-playing={playing} aria-label="全局音频播放器">
       {transport && (
         <button className="gdai-audio-toggle" type="button" aria-label={action} title={action} onClick={togglePlay}>
           {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
@@ -30,7 +30,7 @@ export function GlobalAudioPlayer() {
       )}
       <div className="gdai-audio-detail">
         <div className="gdai-audio-caption">
-          <strong title={[track.title, track.subtitle].filter(Boolean).join(' · ')}>{track.title}</strong>
+          <strong key={track.id} title={[track.title, track.subtitle].filter(Boolean).join(' · ')}>{track.title}</strong>
           {transport && <span>{progress}</span>}
         </div>
         {transport && (

@@ -87,7 +87,7 @@ export function BillingLedger({ ledger }: { ledger: CreditLedgerEntry[] }) {
   return (
     <section aria-label="积分变动流水" className="billing-section">
       <div className="billing-heading">
-        <h2><Coins size={18} /> 积分账本明细 <span className="ms-hint">{filtered.length} / 最近 {ledger.length} 条</span></h2>
+        <h2><Coins size={18} /> 积分账本明细 <span key={filtered.length} className="ms-hint">{filtered.length} / 最近 {ledger.length} 条</span></h2>
         <Button size="sm" onClick={exportCsv} disabled={!filtered.length}><Download size={14} /> 导出 CSV</Button>
       </div>
       <p className="ms-hint">提交时预占积分，结算后显示实付。待核对的任务仍占用额度，确认结果后再决定是否重试。</p>

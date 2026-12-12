@@ -58,7 +58,7 @@ export function MobileRoot() {
         {works ? <MobileWorksView /> : <MobileProfileView />}
       </main>
       <MobileBottomNav />
-      {notifOpen && <NotificationDrawer open={notifOpen} onOpenChange={setNotifOpen} />}
+      <NotificationDrawer open={notifOpen} onOpenChange={setNotifOpen} />
     </div>
   );
 }

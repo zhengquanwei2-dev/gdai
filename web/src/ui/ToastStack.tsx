@@ -10,7 +10,7 @@ export function ToastStack() {
   return (
     <div className="ms-toast-stack" role="status" aria-live="polite" aria-atomic="false">
       {toasts.map((t) => (
-        <div key={t.id} className="ms-toast" data-tone={t.tone}>
+        <div key={t.id} className="ms-toast" data-tone={t.tone} data-closing={t.closing} inert={t.closing}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--ink-primary)' }}>
               {t.title}

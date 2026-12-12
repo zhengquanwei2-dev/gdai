@@ -1,3 +1,4 @@
+import { reduceMotion } from './motion';
 import React, {
   createContext,
   use,
@@ -51,7 +52,7 @@ export interface ToastItem {
 }
 
 interface ToastContextValue {
-  toasts: ToastItem[];
+  toasts: (ToastItem & { closing?: boolean })[];
   notify: (toast: Omit<ToastItem, 'id'> | string) => void;
   dismiss: (id: string) => void;
 }
@@ -59,10 +60,13 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [toasts, setToasts] = useState<ToastContextValue['toasts']>([]);
 
   const dismiss = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    const remove = () => setToasts((prev) => prev.filter((t) => t.id !== id));
+    if (reduceMotion()) return remove();
+    setToasts((prev) => prev.map(t => t.id === id ? { ...t, closing: true } : t));
+    window.setTimeout(remove, 150);
   }, []);
 
   const notify = useCallback(
@@ -78,11 +82,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       }
       setToasts((prev) => [...prev.slice(-3), item]);
       const ttl = item.durationMs ?? (item.actionLabel ? 8000 : 4200);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, ttl);
+      window.setTimeout(() => dismiss(id), ttl);
     },
-    [],
+    [dismiss],
   );
 
   const value = useMemo(() => ({ toasts, notify, dismiss }), [toasts, notify, dismiss]);
@@ -189,8 +191,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (v) playChime('success');
   }, []);
 
+  const themeRevision = useRef(0);
   const toggleTheme = useCallback(
     (ev?: React.MouseEvent | { clientX: number; clientY: number }) => {
+      const revision = ++themeRevision.current;
       const next: ThemeMode = resolvedTheme === 'dark' ? 'light' : 'dark';
       playChime('switch');
       const html = document.documentElement;
@@ -204,6 +208,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       ).startViewTransition;
 
       if (!startVT || reduced) {
+        html.classList.remove('ms-theme-iris');
         setTheme(next);
         return;
       }
@@ -220,14 +225,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       html.classList.add('ms-theme-iris');
 
       const vt = startVT.call(document, () => {
+        if (revision !== themeRevision.current) return;
         flushSync(() => {
           setTheme(next);
           html.dataset.theme = next;
         });
       });
       orbPlay('surprise');
-      vt.finished.finally(() => {
-        html.classList.remove('ms-theme-iris');
+      vt.finished.catch(() => {}).finally(() => {
+        if (revision === themeRevision.current) html.classList.remove('ms-theme-iris');
       });
     },
     [resolvedTheme, motionPref, setTheme],

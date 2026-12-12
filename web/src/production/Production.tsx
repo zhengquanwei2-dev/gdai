@@ -17,7 +17,7 @@ import { api, request } from '../core/api';
 import { useRouter } from '../core/router';
 import { copyText } from '../core/clipboard';
 import { shareLicenseLabels } from '../ui/ProjectShareDialog';
-import { useAudioControl, useAuth, useBilling, useCapabilities, useProjects } from '../core/store';
+import { useAudioControl, useAuth, useBilling, useCapabilities, useProjects, useTheme } from '../core/store';
 import { CreditQuote, CreditReceipt, useCreditQuote } from '../core/billing';
 import { playChime } from '../core/sound';
 import type { StudioKind } from '../core/types';
@@ -128,7 +128,7 @@ function VoicePlayer({ src, title }: { src: string; title: string }) {
   const { playTrack, track, playing, togglePlay } = useAudioControl();
   const active = track?.src === src;
   return (
-    <button onClick={() => active ? togglePlay() : playTrack({ id: src, src, title })}>
+    <button className="pr-listen" onClick={() => active ? togglePlay() : playTrack({ id: src, src, title })}>
       {active && playing ? <Pause size={15} /> : <Play size={15} />}
       {active && playing ? '暂停配音' : '试听配音'}
     </button>
@@ -156,7 +156,7 @@ function RoleResult({
         <strong>
           {roles[job.role]} · 第 {job.revision} 版
         </strong>
-        <small>{job.message}</small>
+        <small key={job.state} data-running={running(job)}>{job.message}</small>
       </div>
       <small><CreditReceipt taskId={job.taskId} state={job.state} /></small>
       {running(job) ? (
@@ -244,9 +244,10 @@ export default function Production({ projectId }: { projectId?: string }) {
   const scene = scenes[brief.scene] || scenes.campaign;
   const targets = brief.targets || scene.targets;
   const heroUrl = brief.hero ? imagePath(pid.current, brief.hero) : caseItem?.cover || '';
+  const { motionPref } = useTheme();
   const pagePreview = useMemo(
-    () => showPage ? pageSource(filled(brief), hero, media) : '',
-    [showPage, brief, hero, media],
+    () => showPage ? pageSource(filled(brief), hero, media, motionPref === 'reduced') : '',
+    [showPage, brief, hero, media, motionPref],
   );
   const update = (patch: Partial<Brief>) => {
     if (!canEdit) return;
@@ -599,7 +600,11 @@ export default function Production({ projectId }: { projectId?: string }) {
       return;
     }
     if (keys.length)
-      setTimeout(() => delivery.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100);
+      setTimeout(() => {
+        const animate = document.documentElement.dataset.motion !== 'reduced' &&
+          window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches;
+        delivery.current?.scrollIntoView({ behavior: animate ? 'smooth' : 'instant', block: 'nearest' });
+      }, 100);
   }
   async function saveSubtitles(srt: string) {
     if (dirty || busy || !online) throw Error('请先保存创作单，联网后再更新字幕。');
@@ -798,7 +803,7 @@ export default function Production({ projectId }: { projectId?: string }) {
           </div>
         )}
         {(busy || error || message || !online) && (
-          <div className={'pr-note' + (error ? ' bad' : '')} role="status">
+          <div className={'pr-note' + (error ? ' bad' : '')} role="status" data-running={online && !!busy}>
             {!online ? '网络已断开，编辑暂存在当前标签页。' : busy || error || message}
           </div>
         )}
@@ -1044,7 +1049,7 @@ export default function Production({ projectId }: { projectId?: string }) {
                   ))}
                 </div>
                 {role && (
-                  <div className="pr-confirm" ref={confirmation}>
+                  <div className="pr-confirm" key={role} ref={confirmation}>
                     <strong>
                       {roles[role]} · 第 {versionNumber} 版
                     </strong>
@@ -1141,9 +1146,9 @@ export default function Production({ projectId }: { projectId?: string }) {
               </div>
               <div className="pr-art">
                 {showPage ? (
-                  <iframe title="网页预览" sandbox="allow-scripts" data-case-audio="true" srcDoc={pagePreview} />
+                  <iframe key={brief.templateId} title="网页预览" sandbox="allow-scripts" data-case-audio="true" srcDoc={pagePreview} />
                 ) : (
-                  <canvas ref={canvas} aria-label={names[ratio] + '预览'} />
+                  <canvas key={ratio} ref={canvas} aria-label={names[ratio] + '预览'} />
                 )}
               </div>
               <div className="pr-row">
@@ -1192,7 +1197,7 @@ export default function Production({ projectId }: { projectId?: string }) {
               <section ref={delivery}>
                 <div className="pr-row">
                   <h2>交付清单</h2>
-                  <small>
+                  <small className="pr-selection" key={versionNumber + '-' + available.length}>
                     第 {versionNumber} 版 · 已选 {available.length} 项
                   </small>
                 </div>

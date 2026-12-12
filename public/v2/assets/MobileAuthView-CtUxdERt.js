@@ -1,0 +1,1 @@
+import{AuthPage as e}from"./AuthPage-BQRN_C-Y.js";import{t}from"./mobile-ClZXvA0s.js";import{m as n}from"./radix-vendor-CGeUGIdt.js";var r=n();function i(){return t(`auth`),(0,r.jsx)(e,{mobile:!0})}export{i as MobileAuthView};

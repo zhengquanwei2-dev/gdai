@@ -88,7 +88,7 @@ export function OnboardingOverlay({
       wide
     >
       {mode === 'pick' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="gd-onboarding-step" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div
             className="ms-card"
             style={{
@@ -180,7 +180,7 @@ export function OnboardingOverlay({
       )}
 
       {mode === 'tour' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="gd-onboarding-step" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="ms-progress">
             <div className="ms-progress-fill" style={{ width: `${((stepIdx + 1) / TOUR_STEPS.length) * 100}%` }} />
           </div>
@@ -206,7 +206,7 @@ export function OnboardingOverlay({
       )}
 
       {mode === 'practice' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="gd-onboarding-step" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="ms-progress">
             <div className="ms-progress-fill" style={{ width: `${((stepIdx + 1) / PRACTICE_STEPS.length) * 100}%` }} />
           </div>

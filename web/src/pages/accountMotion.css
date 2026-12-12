@@ -1,0 +1,80 @@
+.billing-rate:focus-within {
+  background-color: var(--bg-subtle);
+}
+.billing-plans article:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .billing-plans article:hover {
+    border-color: var(--brand);
+    box-shadow: 0 5px 15px var(--brand-soft);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes gd-account-in {
+    from { opacity: .55; translate: 0 5px; }
+  }
+  @keyframes gd-account-confirm {
+    from { opacity: .7; scale: .9; }
+  }
+  @keyframes gd-account-value {
+    from { color: var(--brand); translate: 0 2px; }
+  }
+  @keyframes gd-account-preview {
+    from { scale: .65 1; }
+  }
+
+  /* Keep the username, password and verification fields mounted when switching modes. */
+  @keyframes gd-auth-register {
+    from { opacity: .65; translate: 5px 0; }
+  }
+  @keyframes gd-auth-login {
+    from { opacity: .65; translate: -5px 0; }
+  }
+  :root:not([data-motion="reduced"]) .gd-auth-form[data-view="register"] > .ms-field {
+    animation: gd-auth-register var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-auth-form[data-view="login"] > .ms-field {
+    animation: gd-auth-login var(--gd-time-move) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) :is(
+    .gd-auth-form [role="alert"], .gd-auth-extra, .gd-auth-extra[open] > label,
+    .gd-settings > :is(.ms-settings-split, .gd-settings-panel, .gd-orb-settings-page),
+    .gd-help-questions details[open] > p, .gd-help-questions details:nth-child(n+5),
+    .gd-tickets .ms-detail-pane h3, .gd-ticket-messages article:last-child,
+    .gd-tickets-empty, .gd-help-results[role="alert"], .billing-error
+  ) {
+    animation: gd-account-in var(--gd-time-move) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) :is(
+    .gd-auth-password button svg, .gd-settings .ms-avatar,
+    .gd-settings .ms-accent-card[aria-pressed="true"] > span:first-child,
+    .gd-settings .ms-chip[aria-pressed="true"] > span,
+    .gd-ticket-progress [aria-current], .billing-total strong
+  ) {
+    animation: gd-account-confirm var(--gd-time-move) var(--gd-ease-spring);
+  }
+
+  :root:not([data-motion="reduced"]) .gd-settings .ms-progress > span {
+    transform-origin: left;
+    animation: gd-account-preview var(--gd-time-reveal) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) :is(.gd-help-results > span, .billing-heading h2 .ms-hint) {
+    animation: gd-account-value var(--gd-time-move) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) :is(.gd-ticket-progress li, .gd-help-questions summary, .billing-rate) {
+    transition: background-color var(--gd-time-move) var(--gd-ease-out),
+                color var(--gd-time-press) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) .billing-plans article {
+    transition: border-color var(--gd-time-move) var(--gd-ease-out),
+                box-shadow var(--gd-time-move) var(--gd-ease-out);
+  }
+}

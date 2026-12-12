@@ -339,6 +339,7 @@ export function pageSource(
   b: Brief,
   hero?: HTMLImageElement,
   media?: { slides?: string[]; audioTracks?: string[] },
+  reducedMotion = false,
 ) {
   const img = hero ? reduced(hero) : '';
   const byline = [b.brand, b.person].filter(Boolean).join(' · ');
@@ -353,7 +354,7 @@ export function pageSource(
     brandColor: b.color,
     cta: b.action,
   };
-  const showcase = buildShowcaseHtml(sample, { ...media, imageDataUrl: img, welcomeAudio });
+  const showcase = buildShowcaseHtml(sample, { ...media, imageDataUrl: img, welcomeAudio, reducedMotion });
   if (showcase) return showcase.replace('</style>', `body,h1{font-family:${font}}</style>`);
   const details = b.scene === 'story' ? b.script : b.items;
   return (

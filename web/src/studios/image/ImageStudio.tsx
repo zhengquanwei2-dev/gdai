@@ -867,7 +867,7 @@ export function ImageStudio({
         />
 
         {mode === 'poster' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div key="poster" className="gd-image-settings" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="ms-field">
               <span className="ms-label">展馆画框材质</span>
               <SegmentedTabs
@@ -899,7 +899,7 @@ export function ImageStudio({
             {gradeError && <span role="alert">{gradeError}</span>}
           </div>
         ) : mode === 'grade' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div key="grade" className="gd-image-settings" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {activeAsset && <ImageHistogram src={gradePreview || activeAsset.url} />}
             <div className="gd-image-grade-scope">
               <span className="ms-label">调色范围</span>
@@ -1586,6 +1586,7 @@ export function ImageStudio({
             </div>
           ) : batchGridMode && images.length >= 1 ? (
             <div
+              className="gd-image-gallery"
               aria-label="项目多图网格对比视图"
               style={{
                 width: '100%',
@@ -1831,6 +1832,8 @@ export function ImageStudio({
               <div key={img.id} style={{ position: 'relative', flexShrink: 0 }}>
                 <button
                   type="button"
+                  className="gd-image-thumb"
+                  aria-current={img.id === activeAsset?.id ? 'true' : undefined}
                   onClick={() => {
                     setSelectedAssetId(img.id);
                     setBatchGridMode(false);

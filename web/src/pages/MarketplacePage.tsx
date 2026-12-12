@@ -15,6 +15,7 @@ import { ConfirmModal, Modal } from '../ui/Modal';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { orbPlay } from '../orb/orbBridge';
 import { setStudioHandoff } from '../studios/studioHandoff';
+import './libraryMotion.css';
 
 type Entry = PublicMarketplaceItem | Submission;
 const statusNames = { private: '仅自己可见', pending: '待审核', approve: '已公开', reject: '已退回', withdrawn: '已撤回' };
@@ -298,13 +299,14 @@ export function MarketplacePage() {
           description={mineOnly ? '新建个人模板或从项目交付清单投稿。' : '可调整分类或搜索词。'}
         />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
+        <div className="gd-library-results gd-market-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
           {visibleItems.map((item) => {
             const isFav = favorites.includes(item.id);
             const own = 'reviewState' in item ? item : null;
             const active = own?.reviewState === 'approve' || own?.reviewState === 'pending';
             return (
-            <article key={item.id} className="ms-card ms-card-interactive ms-content-auto" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, overflowWrap: 'anywhere', minWidth: 0 }}>
+            <article key={item.id} data-removing={deleting?.id === item.id || undefined}
+              className="ms-card ms-card-interactive ms-content-auto" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, overflowWrap: 'anywhere', minWidth: 0 }}>
               {item.coverUrl.startsWith('/api/') ? (
                 <img loading="lazy" src={item.coverUrl} alt={item.title} style={{ width: '100%', height: 150, objectFit: 'contain' }} />
               ) : <TemplateCover item={item} />}
@@ -324,7 +326,7 @@ export function MarketplacePage() {
                     disabled={busy}
                     onClick={() => toggleFavorite(item.id)}
                   >
-                    <Heart size={14} style={{ color: isFav ? 'var(--danger)' : undefined, fill: isFav ? 'var(--danger)' : 'none' }} />
+                    <Heart className="gd-market-heart" size={14} style={{ color: isFav ? 'var(--danger)' : undefined, fill: isFav ? 'var(--danger)' : 'transparent' }} />
                   </Button>}
                 </div>
               </div>
@@ -434,6 +436,7 @@ export function MarketplacePage() {
                       <Button
                         size="sm"
                         variant={previewViewport === 'desktop' ? 'primary' : 'secondary'}
+                        aria-pressed={previewViewport === 'desktop'}
                         onClick={() => setPreviewViewport('desktop')}
                       >
                         <Monitor size={13} /> 桌面视图
@@ -441,6 +444,7 @@ export function MarketplacePage() {
                       <Button
                         size="sm"
                         variant={previewViewport === 'mobile' ? 'primary' : 'secondary'}
+                        aria-pressed={previewViewport === 'mobile'}
                         onClick={() => setPreviewViewport('mobile')}
                       >
                         <Smartphone size={13} /> 手机视图
@@ -448,6 +452,7 @@ export function MarketplacePage() {
                     </div>
                   </div>
                   <div
+                    className="gd-market-viewport"
                     style={{
                       display: 'flex',
                       justifyContent: 'center',
@@ -472,7 +477,8 @@ export function MarketplacePage() {
                   </div>
                 </div>
               ) : previewItem.kind === 'speech' && speechLines.length > 0 ? (
-                <div className="ms-card" style={{ padding: 16, background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="ms-card gd-market-audio" data-playing={auditionPlaying || undefined}
+                  style={{ padding: 16, background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                     <Badge tone="brand">多角色配音台本 · 支持即时试听</Badge>
                     <Button

@@ -1,3 +1,4 @@
+import { useExitPresence } from '../core/motion';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Copy,
@@ -78,6 +79,7 @@ export function PublicSharePage({ slug }: { slug: string }) {
   const [submittingPasscode, setSubmittingPasscode] = useState(false);
   const [remixing, setRemixing] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<ShareImageItem | null>(null);
+  const visibleImg = useExitPresence(lightboxImg);
   const unlockedPasscodeRef = useRef<string>('');
   const passcodeInputRef = useRef<HTMLInputElement | null>(null);
   const [data, setData] = useState<PublicShareViewData | null>(null);
@@ -182,7 +184,7 @@ export function PublicSharePage({ slug }: { slug: string }) {
   };
 
   return (
-    <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
+    <div className="gd-public-share" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
       <header className="ms-topbar" style={{ height: 'auto', minHeight: 'var(--topbar-h)', paddingBlock: 8, flexWrap: 'wrap', gap: 8 }}>
         <div className="ms-topbar-left" style={{ flexWrap: 'wrap', minWidth: 0 }}>
           <img src="/brand.svg" width={28} height={28} alt="果冻AI Logo" />
@@ -199,13 +201,13 @@ export function PublicSharePage({ slug }: { slug: string }) {
         <div className="ms-topbar-right" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           {previewUrl && (
             <div className="ms-admin-chip-row" role="group" aria-label="预览视口切换">
-              <button type="button" className={`ms-admin-chip ${viewport === 'full' ? 'is-active' : ''}`} onClick={() => setViewport('full')} aria-label="桌面全宽预览">
+              <button type="button" aria-pressed={viewport === 'full'} className={`ms-admin-chip ${viewport === 'full' ? 'is-active' : ''}`} onClick={() => setViewport('full')} aria-label="桌面全宽预览">
                 <Monitor size={13} />
               </button>
-              <button type="button" className={`ms-admin-chip ${viewport === 'tablet' ? 'is-active' : ''}`} onClick={() => setViewport('tablet')} aria-label="平板 768px 预览">
+              <button type="button" aria-pressed={viewport === 'tablet'} className={`ms-admin-chip ${viewport === 'tablet' ? 'is-active' : ''}`} onClick={() => setViewport('tablet')} aria-label="平板 768px 预览">
                 <Tablet size={13} />
               </button>
-              <button type="button" className={`ms-admin-chip ${viewport === 'mobile' ? 'is-active' : ''}`} onClick={() => setViewport('mobile')} aria-label="手机 390px 预览">
+              <button type="button" aria-pressed={viewport === 'mobile'} className={`ms-admin-chip ${viewport === 'mobile' ? 'is-active' : ''}`} onClick={() => setViewport('mobile')} aria-label="手机 390px 预览">
                 <Smartphone size={13} />
               </button>
             </div>
@@ -435,18 +437,18 @@ export function PublicSharePage({ slug }: { slug: string }) {
         onOpenChange={(v) => {
           if (!v) setLightboxImg(null);
         }}
-        title={lightboxImg?.name || '作品高清预览'}
+        title={visibleImg?.name || '作品高清预览'}
         wide
       >
-        {lightboxImg && (
+        {visibleImg && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
             <img
-              src={lightboxImg.url}
-              alt={lightboxImg.name || '高清预览'}
+              src={visibleImg.url}
+              alt={visibleImg.name || '高清预览'}
               style={{ maxWidth: '100%', maxHeight: '72dvh', objectFit: 'contain', borderRadius: 12 }}
             />
             <div style={{ display: 'flex', gap: 8 }}>
-              <a className="ms-btn ms-btn-secondary ms-btn-sm" href={lightboxImg.url} target="_blank" rel="noopener noreferrer">
+              <a className="ms-btn ms-btn-secondary ms-btn-sm" href={visibleImg.url} target="_blank" rel="noopener noreferrer">
                 <ExternalLink size={14} /> 在新标签查看原图
               </a>
             </div>

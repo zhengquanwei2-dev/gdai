@@ -1,5 +1,5 @@
 import React, { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { prepareArrival } from './motion';
 import type { StudioKind } from './types';
 import { ConfirmModal } from '../ui/Modal';
 import { syncPageMetadata } from './pageMetadata';
@@ -237,7 +237,9 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
     parseLocation(window.location.pathname, window.location.hash),
   );
 
-  const transitioningRef = useRef(false);
+  const position = useRef<number>(window.history.state?.gdPage ?? 0);
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   const guardsRef = useRef<Set<NavigationGuard>>(new Set());
   const [pendingNav, setPendingNav] = useState<
     | {
@@ -266,27 +268,22 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
     const nextPath = typeof to === 'string'
       ? (to.startsWith('/v2') || to.startsWith('http') ? to : `${BASE_PREFIX}${to.startsWith('/') ? to : '/' + to}`)
       : routeToPath(to) + (professionalStudio ? '?view=studio' : '');
+    const previous = parseLocation(location.pathname, location.hash);
     if (opts?.replace) {
-      window.history.replaceState(null, '', nextPath);
+      window.history.replaceState({ ...window.history.state, gdPage: position.current }, '', nextPath);
     } else {
-      window.history.pushState(null, '', nextPath);
+      window.history.pushState({ gdPage: ++position.current }, '', nextPath);
     }
-    const parsed = parseLocation(window.location.pathname, '');
-    const reduced =
-      document.documentElement.dataset.motion === 'reduced' ||
-      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    const startVT = (
-      document as Document & {
-        startViewTransition?: (cb: () => void) => { finished: Promise<void> };
-      }
-    ).startViewTransition;
-
-    const isMobileShell =
-      document.documentElement.classList.contains('is-mobile-app') || window.innerWidth <= 820;
-
-    const focusMain = () => {
+    const parsed = parseLocation(location.pathname, '');
+    cancelAnimationFrame(focusFrame.current);
+    prepareArrival(false);
+    setRoute(parsed);
+    // Switching tools is local navigation. Preserve focus on the tab and the
+    // project's own scroll state, even after several fast arrow-key presses.
+    if (previous.page === 'studio' && parsed.page === 'studio' && previous.projectId === parsed.projectId) return;
+    focusFrame.current = requestAnimationFrame(() => {
       window.scrollTo(0, 0);
-      if (isMobileShell) {
+      if (document.documentElement.classList.contains('is-mobile-app') || window.innerWidth <= 820) {
         document.documentElement.scrollTop = 0;
         document.body.scrollTop = 0;
         return;
@@ -294,37 +291,9 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
       const main = document.getElementById('ms-main-content');
       if (main) {
         main.scrollTop = 0;
-        main.focus({ preventScroll: true });
+        if (!main.contains(document.activeElement)) main.focus({ preventScroll: true });
       }
-    };
-
-    if (
-      startVT &&
-      !isMobileShell &&
-      !reduced &&
-      !transitioningRef.current &&
-      !document.documentElement.classList.contains('ms-theme-iris')
-    ) {
-      transitioningRef.current = true;
-      try {
-        const vt = startVT.call(document, () => {
-          flushSync(() => setRoute(parsed));
-        });
-        vt.finished
-          .catch(() => {})
-          .finally(() => {
-            transitioningRef.current = false;
-            focusMain();
-          });
-      } catch {
-        transitioningRef.current = false;
-        setRoute(parsed);
-        window.requestAnimationFrame(focusMain);
-      }
-    } else {
-      setRoute(parsed);
-      window.requestAnimationFrame(focusMain);
-    }
+    });
   }, []);
 
   const navigate = useCallback((to: AppRoute | string, opts?: { replace?: boolean; force?: boolean }) => {
@@ -352,7 +321,7 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
     if (canonical && currentBase !== canonical && !currentBase.startsWith('/v2/assets')) {
       const qs = window.location.search || '';
       const fragment = window.location.hash.startsWith('#/') ? '' : window.location.hash;
-      window.history.replaceState(null, '', `${canonical}${qs}${fragment}`);
+      window.history.replaceState(window.history.state, '', `${canonical}${qs}${fragment}`);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -386,6 +355,10 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onPop = () => {
+      cancelAnimationFrame(focusFrame.current);
+      const nextPosition = window.history.state?.gdPage ?? 0;
+      prepareArrival(nextPosition < position.current);
+      position.current = nextPosition;
       setRoute(parseLocation(window.location.pathname, window.location.hash));
     };
     window.addEventListener('popstate', onPop);

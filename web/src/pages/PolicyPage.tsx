@@ -185,7 +185,7 @@ export function PolicyPage({ document }: { document: PolicyDocument }) {
           <a href="/ai-disclaimer" aria-current={document === 'ai-disclaimer' ? 'page' : undefined}><FileText size={15} /> AI 内容免责声明</a>
         </nav>
 
-        <article className="gd-policy-content">
+        <article key={document} className="gd-policy-content">
           {content.sections.map((section) => (
             <section key={section.title}>
               <h2>{section.title}</h2>

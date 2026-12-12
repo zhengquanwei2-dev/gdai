@@ -9,6 +9,7 @@ import { Modal } from '../ui/Modal';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RowActionMenu } from '../ui/RowActionMenu';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
+import './libraryMotion.css';
 
 function stripSkillFrontmatter(raw: string): { summary: string; body: string } {
   const cleaned = String(raw || '')
@@ -156,11 +157,12 @@ export function CapabilitiesPage() {
         ) : filteredSkills.length === 0 ? (
           <EmptyState icon={<Blocks size={32} />} title="暂无匹配的技能" description="尝试清空搜索词，或由管理员创建新技能指令供团队调用。" />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', gap: 16 }}>
+          <div className="gd-library-results gd-skills" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', gap: 16 }}>
             {filteredSkills.map((sk) => {
               const parsed = stripSkillFrontmatter(sk.source);
               return (
-              <article key={sk.id} className="ms-card ms-cv-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <article key={sk.id} data-removing={pendingDeleteSkill?.id === sk.id || undefined}
+                className="ms-card ms-cv-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <h2 style={{ margin: 0, fontSize: '1.02rem', lineHeight: 1.35 }}>{sk.name}</h2>
                   {isAdmin && (
@@ -220,11 +222,13 @@ export function CapabilitiesPage() {
           description="管理员可点击右上角新增外部扩展服务，接入后小果冻即可直接调用更多外部工具。"
         />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="gd-library-results gd-plugins" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {plugins.map((p) => {
             const tools = discoveredTools[p.id];
             return (
-              <div key={p.id} className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div key={p.id} className="ms-card ms-card-pad" aria-busy={probingId === p.id}
+                data-removing={pendingDeletePlugin?.id === p.id || undefined}
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -254,7 +258,7 @@ export function CapabilitiesPage() {
                   </div>
                 </div>
                 {tools && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: 8 }}>
+                  <div className="gd-discovered-tools" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))', gap: 8 }}>
                     {tools.map((tool) => (
                       <div key={tool.name} className="ms-card" style={{ padding: 10, background: 'var(--bg-subtle)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.84rem' }}>

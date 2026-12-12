@@ -90,7 +90,7 @@ export function AdminPlansPanel({ refreshVersion }: { refreshVersion: number }) 
       {/* Plan Cards Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: 14 }}>
         {plans.map((p) => (
-          <article key={p.id} className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <article key={p.id} className="ms-card ms-card-pad admin-plan" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

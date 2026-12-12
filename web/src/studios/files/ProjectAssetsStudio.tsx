@@ -78,6 +78,7 @@ export function ProjectAssetsStudio({ project, onRefresh, active = true }: {
           <div className="ms-assets-grid">
             {visible.map((file) => (
               <AssetCard key={file.id} file={file} files={all} checked={actions.selected.has(file.id)} cover={project.coverAssetId === file.id}
+                removing={actions.removing.has(file.id)}
                 toggle={() => actions.toggle(file.id)} open={() => setPreviewId(file.id)} details={formatRelativeTime(file.createdAt)}>
                 <AssetReuse file={file} compact />
                 <DownloadFile file={file} label="下载" />

@@ -1,3 +1,4 @@
+import { useExitPresence } from '../core/motion';
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
@@ -12,11 +13,13 @@ export function MobileBottomSheet({
   title: string;
   children: React.ReactNode;
 }) {
+  const visible = useExitPresence(open || null);
   const [dragY, setDragY] = useState(0);
   const startYRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) {
+      startYRef.current = null;
       setDragY(0);
       return;
     }
@@ -32,7 +35,7 @@ export function MobileBottomSheet({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!visible) return null;
 
   const handleTouchStart = (e: React.TouchEvent) => {
     startYRef.current = e.touches[0]?.clientY ?? null;
@@ -40,22 +43,23 @@ export function MobileBottomSheet({
   const handleTouchMove = (e: React.TouchEvent) => {
     if (startYRef.current === null) return;
     const dy = (e.touches[0]?.clientY ?? 0) - startYRef.current;
-    if (dy > 0) setDragY(Math.min(dy, 260));
+    setDragY(Math.max(0, Math.min(dy, 260)));
   };
   const handleTouchEnd = () => {
-    if (dragY > 75) {
-      setDragY(0);
-      startYRef.current = null;
-      onClose();
-    } else {
-      setDragY(0);
-      startYRef.current = null;
-    }
+    startYRef.current = null;
+    setDragY(0);
+    if (dragY > 75) onClose();
+  };
+  const cancelDrag = () => {
+    startYRef.current = null;
+    setDragY(0);
   };
 
   return (
     <div
       className="m-sheet-scrim"
+      data-state={open ? "open" : "closed"}
+      inert={!open}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -76,6 +80,7 @@ export function MobileBottomSheet({
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={cancelDrag}
         >
           <div className="m-sheet-handle" aria-hidden="true" />
         </div>
@@ -84,6 +89,7 @@ export function MobileBottomSheet({
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
+          onTouchCancel={cancelDrag}
         >
           <h2>{title}</h2>
           <button type="button" className="m-icon-btn" aria-label="关闭弹窗" onClick={onClose}>

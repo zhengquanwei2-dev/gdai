@@ -1,0 +1,70 @@
+.admin-panel tbody tr:has(input[type="checkbox"]:checked) {
+  background-color: var(--brand-soft);
+}
+.admin-panel :is(.admin-plan, .admin-model-card):focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes gd-admin-in {
+    from { opacity: .58; translate: 0 4px; }
+  }
+  @keyframes gd-admin-select {
+    from { scale: .94; }
+  }
+  @keyframes gd-admin-refresh {
+    from { rotate: -240deg; }
+  }
+  @keyframes gd-admin-meter {
+    from { scale: .35 1; }
+  }
+  @keyframes gd-admin-match {
+    from { color: var(--brand); }
+  }
+  @keyframes gd-admin-result {
+    from { opacity: .65; }
+  }
+
+  /* Restrict data changes to titles, counters and the first few newly inserted rows. */
+  :root:not([data-motion="reduced"]) :is(
+    .admin-section-head h2, .admin-load-error, .admin-directory .admin-result-row,
+    .admin-panel .ms-kpi-value, .admin-ticket-subject, .admin-empty-row,
+    .admin-panel .ms-admin-session-body, .admin-panel .admin-channel[open] p,
+    .admin-panel .admin-code-row:nth-child(-n+4), .admin-panel .ms-admin-patrol-row:nth-child(-n+4),
+    .admin-panel .ms-admin-session-group:nth-child(-n+4)
+  ) {
+    animation: gd-admin-in var(--gd-time-move) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) :is(
+    .admin-group-items [aria-selected="true"] > svg, .ms-admin-chip.is-active,
+    .ms-admin-studio-pill.is-active, .ms-admin-session-chevron svg
+  ) {
+    animation: gd-admin-select var(--gd-time-move) var(--gd-ease-spring);
+  }
+
+  :root:not([data-motion="reduced"]) .admin-panel .admin-refresh {
+    animation: gd-admin-refresh var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .admin-panel .ms-admin-meter-fill {
+    transform-origin: left;
+    animation: gd-admin-meter var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .admin-match {
+    animation: gd-admin-match var(--gd-time-reveal) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) .admin-panel tbody tr {
+    transition: background-color var(--gd-time-press) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .admin-panel tbody tr:nth-child(-n+6) {
+    animation: gd-admin-result var(--gd-time-press) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) .admin-panel :is(.admin-plan, .admin-model-card) {
+    transition: opacity var(--gd-time-move) var(--gd-ease-out),
+                border-color var(--gd-time-move) var(--gd-ease-out),
+                box-shadow var(--gd-time-move) var(--gd-ease-out);
+  }
+}

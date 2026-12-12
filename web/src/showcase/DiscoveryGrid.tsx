@@ -215,7 +215,7 @@ export function DiscoveryGrid({ reactions, discover }: { reactions: Reactions; d
                 <a id={`gd-work-${item.id}`} className="gd-showcase-card-button"
                   href={`${discoverPath}/${encodeURIComponent(item.id)}`}
                   onClick={(event) => open(event, item.id)}>
-                  <Artwork item={item} priority={index < 4} />
+                  <Artwork key={index < 4 ? `${kind}|${category}|${source}|${saved}` : undefined} item={item} priority={index < 4} />
                   <h2>{item.title}</h2>
                   <div className="gd-showcase-card-info">
                     <span>{'seed' in item ? categoryLabel(item.kind) : item.category || templateLabels[item.kind]}</span>

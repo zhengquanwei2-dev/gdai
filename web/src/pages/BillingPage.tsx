@@ -13,6 +13,7 @@ import { fireConfetti } from '../ui/InteractiveFX';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { BillingLedger } from './BillingLedger';
 import './billing.css';
+import './accountMotion.css';
 
 const RATE_UNITS: Record<string, string> = { speech: '段', image: '张' };
 
@@ -85,7 +86,7 @@ function CostEstimator({ billing }: { billing: BillingOverview }) {
         })}
         <output className="billing-total" aria-live="polite">
           <span>预计月消耗</span>
-          <strong>{total == null ? '待核对' : `${total.toLocaleString()} 积分`}</strong>
+          <strong key={total ?? 'pending'}>{total == null ? '待核对' : `${total.toLocaleString()} 积分`}</strong>
           {comparison && <small>{comparison}</small>}
         </output>
       </div>

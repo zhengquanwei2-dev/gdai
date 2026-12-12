@@ -44,6 +44,7 @@ export function ImageMask({ src, editable, strokes, onStroke, brushSize, tool }:
     image.onload = () => {
       base.add(new Konva.Image({ image }));
       resize();
+      stage.getContent().classList.add('gd-image-ready');
     };
     image.onerror = () => setFailed(true);
     image.src = src;

@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Clock,
   Loader2,
   RefreshCw,
@@ -211,7 +210,7 @@ export function StudioTaskMonitor({
               onClick={() => setStepsExpanded((v) => !v)}
               aria-expanded={stepsExpanded}
             >
-              {stepsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              <ChevronDown className="gd-step-toggle" size={13} aria-hidden="true" />
               过程 ({steps.length})
             </Button>
           )}

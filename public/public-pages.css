@@ -68,3 +68,41 @@ html[data-theme=dark] .gd-public { color-scheme: dark; }
   .gd-public .gd-gallery { grid-template-columns: minmax(0,1fr); }
   .gd-public .gd-list img { aspect-ratio: 1; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .gd-public {
+    --public-move: var(--gd-time-move, 220ms) var(--gd-ease-out, cubic-bezier(.22, 1, .36, 1));
+  }
+  :root:not([data-motion="reduced"]) .gd-public main {
+    animation: gd-public-content var(--public-move);
+  }
+  @keyframes gd-public-content {
+    from { opacity: .68; translate: 0 6px; }
+  }
+  :root:not([data-motion="reduced"]) .gd-public a:not(.gd-start) {
+    transition: color var(--public-move), text-decoration-color var(--public-move), opacity 140ms;
+  }
+  :root:not([data-motion="reduced"]) .gd-public a:not(.gd-start):active { opacity: .78; }
+  :root:not([data-motion="reduced"]) .gd-public .gd-start {
+    transition: translate var(--public-move), box-shadow var(--public-move), scale var(--gd-time-press, 140ms) ease-out;
+  }
+  :root:not([data-motion="reduced"]) .gd-public .gd-start:active { scale: .975; }
+  :root:not([data-motion="reduced"]) .gd-public :is(.gd-list, .gd-gallery) :is(strong, img) {
+    transition: color var(--public-move), translate var(--public-move), box-shadow var(--public-move);
+  }
+  :root:not([data-motion="reduced"]) .gd-public :is(.gd-list, .gd-gallery) a:focus-visible strong {
+    color: var(--accent);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-motion="reduced"]) .gd-public :is(.gd-list, .gd-gallery) a:hover strong {
+      color: var(--accent);
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  :root:not([data-motion="reduced"]) .gd-public :is(.gd-list, .gd-gallery) a:hover img,
+  :root:not([data-motion="reduced"]) .gd-public .gd-start:hover {
+    translate: 0 -2px;
+    box-shadow: 0 8px 18px -9px color-mix(in srgb, var(--accent) 46%, transparent);
+  }
+}

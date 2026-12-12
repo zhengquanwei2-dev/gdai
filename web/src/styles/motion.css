@@ -1,0 +1,272 @@
+/* The default interaction is quiet. Local tools can override the base layer
+   without changing their geometry, selection handles or drag transforms. */
+@layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    :where(button, a[href], [role="button"], summary, input, select, textarea) {
+      transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+      transition-duration: var(--gd-time-press);
+      transition-timing-function: var(--gd-ease-out);
+    }
+  }
+}
+
+@keyframes gd-arrive {
+  from { opacity: .62; translate: 0 var(--gd-arrival-y, 7px); }
+}
+@keyframes gd-fade { from { opacity: 0; } }
+@keyframes gd-dismiss { to { opacity: 0; } }
+@keyframes gd-open {
+  from { opacity: 0; translate: 0 9px; scale: .977; }
+}
+@keyframes gd-close {
+  to { opacity: 0; translate: 0 5px; scale: .988; }
+}
+@keyframes gd-sheet-in { from { translate: var(--gd-sheet-in); } }
+@keyframes gd-sheet-out { to { translate: var(--gd-sheet-in); } }
+@keyframes gd-popover {
+  from { opacity: 0; scale: .967; translate: 0 -3px; }
+}
+@keyframes gd-tab-slide {
+  from { transform: translateX(var(--gd-tab-x, 0px)) scaleX(var(--gd-tab-scale, 1)); }
+  to { transform: none; }
+}
+@keyframes gd-tab-ink {
+  from { opacity: .54; translate: 0 1.5px; scale: .89; }
+  65% { scale: 1.055; }
+}
+@keyframes gd-notice-in {
+  from { opacity: 0; translate: var(--gd-notice-offset); scale: .985; }
+}
+@keyframes gd-notice-out {
+  to { opacity: 0; translate: var(--gd-notice-offset); scale: .99; }
+}
+@keyframes gd-acknowledge {
+  from { scale: .88; }
+  60% { scale: 1.045; }
+}
+@keyframes gd-error-in {
+  from { opacity: .42; translate: 0 -3px; }
+}
+@keyframes gd-studio-in {
+  from { opacity: .64; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Animate content only. Fixed elements, the avatar, transport and navigation
+     must remain live and anchored while a new page is ready. */
+  .ms-page-enter > :where(.ms-page, .gd-settings, .admin-console, .gd-help):not(.ms-skel-page),
+  .gd-home .gd-composer, #gd-showcase-main > :first-child,
+  .gd-policy-content, #root > .gd-download, .gd-produce > .pr-nav + *,
+  .gd-auth-content > h1, .ms-dialog-content > .gd-onboarding-step {
+    animation: gd-arrive var(--gd-time-move) var(--gd-ease-out);
+  }
+  .ms-studio-pane:not([hidden]) {
+    /* Never transform the editable canvas or a containing block for overlays. */
+    animation: gd-studio-in var(--gd-time-move) var(--gd-ease-out);
+  }
+  .ms-empty, .ms-announce-bar, .ms-studio-reconnect, .ms-drawer-scrim, .gd-orb-cue {
+    animation: gd-fade var(--gd-time-move) var(--gd-ease-out);
+  }
+  :where(.ms-field, form, .ms-dialog-content) [role="alert"]:not(:empty) {
+    animation: gd-error-in var(--gd-time-move) var(--gd-ease-out);
+  }
+
+  /* Separate scale from transform so pressed feedback cannot overwrite
+     icon rotations, positioning transforms or custom controls. */
+  .ms-btn, .ms-chip, .ms-nav-item, .ms-toolbox-item, .ms-row-menu-item,
+  .ms-cmd-trigger, .gd-download-actions a {
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform, scale;
+    transition-duration: var(--gd-time-press);
+    transition-timing-function: var(--gd-ease-out);
+  }
+  :where(button, a[href], [role="button"], summary):not(:disabled, [aria-disabled="true"],
+    [draggable="true"], [role="slider"], [role="tab"], [role="switch"],
+    [data-orb-widget], .ms-switch, .gd-home-jelly *, .gdai-mobile-nav a, .gd-example,
+    .m-icon-btn, .m-stop-btn, .m-send-btn, .m-toy-pill, .m-inspire-card, .m-gallery-tile,
+    .m-msg-bar button, .m-tab-btn):active {
+    scale: .976;
+    transition-duration: 65ms;
+  }
+  .ms-btn-icon:active:enabled { scale: .935; }
+  .ms-btn-primary:active:enabled { transform: none; }
+  .ms-switch-thumb {
+    transition: transform var(--gd-time-move) var(--gd-ease-spring), scale var(--gd-time-press) var(--gd-ease-out);
+  }
+  .ms-switch:active:enabled .ms-switch-thumb { scale: 1.12 .94; }
+  .ms-switch[aria-checked="true"] .ms-switch-thumb { transform-origin: right; }
+  .ms-switch[aria-checked="false"] .ms-switch-thumb { transform-origin: left; }
+  :where(input[type="radio"], input[type="checkbox"]):checked:not(:disabled),
+  .ms-chip:is([aria-pressed="true"], .is-active) > svg {
+    animation: gd-acknowledge var(--gd-time-move) var(--gd-ease-out);
+  }
+  :where(.ms-field, .ms-dialog-content, .ms-page) :where(input, textarea, select):not([type="range"]) {
+    transition-property: background-color, border-color, box-shadow, color;
+    transition-duration: var(--gd-time-press);
+    transition-timing-function: var(--gd-ease-out);
+  }
+  :where([role="tablist"]:not(.ms-tabs, .ms-studio-switcher)) [role="tab"][aria-selected="true"] > svg,
+  .ms-nav-item.is-active > svg, .gdai-mobile-nav [aria-current] .gdai-tab-icon svg {
+    animation: gd-tab-ink var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  .ms-nav-item-label, .ms-nav-group-label { animation: gd-fade var(--gd-time-move) var(--gd-ease-out); }
+  .ms-nav-item > svg, .gdai-tab-icon svg { transition: scale var(--gd-time-move) var(--gd-ease-spring); }
+  .gdai-mobile-nav a { transition: color var(--gd-time-press); }
+  .gdai-mobile-nav a:active svg { scale: .9; }
+
+  /* A single sliding surface follows the selected label, even across shells.
+     The label, focus outline and scrollable track do not move with it. */
+  .ms-tabs, .ms-studio-switcher, .gdai-mobile-nav { isolation: isolate; }
+  .ms-tabs .ms-tab, .ms-studio-switcher button { transition: color var(--gd-time-press); }
+  .ms-tabs .ms-tab[aria-selected="true"],
+  .ms-studio-switcher button[aria-selected="true"],
+  .gdai-mobile-nav a[aria-current] .gdai-tab-icon {
+    background: transparent;
+    box-shadow: none;
+  }
+  .ms-tabs .ms-tab[aria-selected="true"]::before,
+  .ms-studio-switcher button[aria-selected="true"]::before,
+  .gdai-mobile-nav [aria-current] .gdai-tab-icon::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background-color: var(--brand-soft);
+    transform-origin: left center;
+  }
+  .ms-tabs .ms-tab[aria-selected="true"]::before {
+    background-color: var(--bg-surface);
+    box-shadow: var(--shadow-xs);
+  }
+  :is(.ms-tabs, .ms-studio-switcher) [aria-selected="true"][data-travel]::before,
+  .gdai-mobile-nav [aria-current] .gdai-tab-icon[data-travel]::before {
+    animation: gd-tab-slide var(--gd-time-move) var(--gd-ease-out);
+  }
+
+  /* Radix retains mounted content until the closing keyframe finishes.
+     Individual translate/scale preserve the centering transform on wide screens. */
+  :is(.ms-dialog-overlay, .qc-overlay)[data-state="open"] {
+    animation: gd-fade var(--gd-time-move) var(--gd-ease-out);
+  }
+  :is(.ms-dialog-overlay, .qc-overlay)[data-state="closed"] {
+    animation: gd-dismiss var(--gd-time-press) ease-in forwards;
+  }
+  :is(.ms-dialog-content, .qc-dialog)[data-state="open"] {
+    animation: gd-open var(--gd-time-move) var(--gd-ease-out);
+  }
+  :is(.ms-dialog-content, .qc-dialog)[data-state="closed"] {
+    pointer-events: none;
+    animation: gd-close var(--gd-time-press) var(--gd-ease-in) forwards;
+  }
+  .ms-sheet-right { --gd-sheet-in: 100% 0; }
+  .ms-sheet-right[data-state="open"] {
+    animation: gd-sheet-in var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  .ms-sheet-right[data-state="closed"] {
+    animation: gd-sheet-out var(--gd-time-press) var(--gd-ease-in) forwards;
+  }
+  .ms-drawer-scrim[inert], .ms-row-menu[inert], .ms-toolbox-menu[inert] {
+    pointer-events: none;
+    animation: gd-dismiss var(--gd-time-press) ease-in forwards;
+  }
+  .gd-public-share .ms-admin-chip[aria-pressed="true"] > svg,
+  .ms-sidebar-head .ms-btn-icon > svg {
+    animation: gd-tab-ink var(--gd-time-move) var(--gd-ease-out);
+  }
+  .gd-public-share iframe, .gd-public-share main > .ms-card {
+    animation: gd-fade var(--gd-time-move) var(--gd-ease-out);
+  }
+  .gd-public-share .ms-card-interactive img {
+    transition: scale var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  @media (min-width: 961px) {
+    /* Only reflow ordinary pages. An editor or live canvas resizes once. */
+    .ms-shell[data-resizable]:not(.is-studio-route, .is-zen) {
+      transition: grid-template-columns var(--gd-time-move) var(--gd-ease-out);
+    }
+  }
+  .ms-row-menu, .ms-toolbox-menu, .ms-tooltip-content:not([data-state="closed"]) {
+    transform-origin: var(--radix-tooltip-content-transform-origin, top right);
+    animation: gd-popover var(--gd-time-press) var(--gd-ease-out);
+  }
+  .ms-tooltip-content[data-state="closed"] { animation: gd-dismiss 95ms ease-out forwards; }
+  .ms-toast {
+    --gd-notice-offset: 12px 0;
+    animation: gd-notice-in var(--gd-time-move) var(--gd-ease-out);
+  }
+  .ms-toast[data-closing] { animation: gd-notice-out var(--gd-time-press) ease-in forwards; }
+  :where(details[open]:not(.gd-help-questions details)) > :where(p, div, ul, section, label) {
+    animation: gd-arrive var(--gd-time-move) var(--gd-ease-out);
+  }
+  @supports (interpolate-size: allow-keywords) {
+    :where(.gd-auth-extra, .gd-help-questions details, .ms-page details)::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition: block-size var(--gd-time-move) var(--gd-ease-out),
+        content-visibility var(--gd-time-move) allow-discrete;
+    }
+    :where(.gd-auth-extra, .gd-help-questions details, .ms-page details)[open]::details-content {
+      block-size: auto;
+    }
+  }
+  @media (max-width: 640px) {
+    .ms-dialog-content { --gd-sheet-in: 0 100%; }
+    .ms-dialog-content[data-state="open"] {
+      animation: gd-sheet-in var(--gd-time-reveal) var(--gd-ease-out);
+    }
+    .ms-dialog-content[data-state="closed"] {
+      animation: gd-sheet-out var(--gd-time-press) var(--gd-ease-in) forwards;
+    }
+    .ms-toast { --gd-notice-offset: 0 10px; }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .gd-public-share .ms-card-interactive:hover img { scale: 1.035; }
+    .ms-btn-primary:enabled { position: relative; overflow: hidden; }
+    .ms-btn-primary:enabled::after {
+      content: '';
+      position: absolute;
+      pointer-events: none;
+      inset: 0;
+      background: linear-gradient(112deg, transparent 22%, rgb(255 255 255 / .14), transparent 78%);
+      translate: -110% 0;
+    }
+    .ms-btn-primary:enabled:hover::after {
+      translate: 110% 0;
+      transition: translate var(--gd-time-reveal) ease-out;
+    }
+    .ms-nav-item:hover > svg, .ms-cmd-trigger:hover > svg { scale: 1.055; }
+    .ms-row-menu-item, .ms-toolbox-item, .gd-download-option {
+      transition: background-color var(--gd-time-press), color var(--gd-time-press),
+        border-color var(--gd-time-press), box-shadow var(--gd-time-move), scale var(--gd-time-press);
+    }
+    .gd-download-option:hover { border-color: var(--brand-border); box-shadow: var(--shadow-sm); }
+    .ms-row-menu-item > svg, .ms-toolbox-item > svg, .gd-download-actions a > svg {
+      transition: translate var(--gd-time-move) var(--gd-ease-spring);
+    }
+    .ms-row-menu-item:hover > svg, .ms-toolbox-item:hover > svg { translate: 2px 0; }
+    .gd-download-actions a:hover > svg { translate: 0 2px; }
+  }
+}
+
+/* The theme iris already blends both snapshots. Avoid a second color
+   transition on every descendant while the new snapshot is composed. */
+:root.ms-theme-iris *, :root.ms-theme-iris *::before, :root.ms-theme-iris *::after {
+  transition: none !important;
+}
+
+/* Older styles have literal durations. Stop those as well as token-based
+   effects. Keep native progress, text, state colors and focus rings visible. */
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root *, :root *::before, :root *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

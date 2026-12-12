@@ -241,6 +241,7 @@ export function useAssetActions(items: FileItem[], refresh: () => Promise<void>,
 
   return {
     selected, toggle, pending, openCopy, setRemove,
+    removing: new Set(remove.map((file) => file.id)),
     toolbar: visibleIds.length > 0 && <div className={selectedFiles.length ? 'ms-batch-bar gd-file-actions' : 'gd-file-actions'}>
       <label className="gd-file-check">
         <input type="checkbox" checked={all} onChange={() => setSelected(new Set(all ? [] : visibleIds))} />
@@ -285,14 +286,14 @@ export function useAssetActions(items: FileItem[], refresh: () => Promise<void>,
   };
 }
 
-export function AssetCard({ file, files, checked, toggle, open, details, cover, children }: {
+export function AssetCard({ file, files, checked, removing, toggle, open, details, cover, children }: {
   file: FileItem; files: FileItem[]; checked: boolean; toggle: () => void; open: () => void;
-  details: string; cover?: boolean; children?: React.ReactNode;
+  details: string; cover?: boolean; removing?: boolean; children?: React.ReactNode;
 }) {
   const { playTrack } = useAudioControl();
   const kind = assetKind(file);
   return (
-    <article className={`ms-card gd-file-card${checked ? ' is-checked' : ''}`}>
+    <article data-removing={removing || undefined} className={`ms-card gd-file-card${checked ? ' is-checked' : ''}`}>
       <div className="gd-file-visual">
         <AssetCover file={file} files={files} onOpen={open} />
         <div className="gd-file-badges"><Badge>{assetLabels[kind]}</Badge>{cover && <Badge tone="brand">封面</Badge>}</div>

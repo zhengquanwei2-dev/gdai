@@ -135,11 +135,11 @@ body.is-mobile-app .ms-toast-stack {
   border: 1px solid var(--border-hairline);
   color: var(--ink-primary);
   flex-shrink: 0;
-  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background 160ms ease, border-color 160ms ease;
+  transition: transform 180ms var(--gd-ease-spring), background 160ms ease, border-color 160ms ease;
 }
 
 .m-icon-btn:active {
-  transform: scale(0.88);
+  transform: scale(.95);
   background: var(--bg-hover);
 }
 
@@ -211,11 +211,11 @@ body.is-mobile-app .ms-toast-stack {
   font-size: 0.72rem;
   font-weight: 650;
   color: var(--ink-muted);
-  transition: color 180ms ease, background 180ms ease, transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: color 180ms ease, background 180ms ease, transform 200ms var(--gd-ease-spring);
 }
 
 .m-tab-btn:active {
-  transform: scale(0.92);
+  transform: scale(.95);
 }
 
 .m-tab-btn.is-active {
@@ -225,7 +225,7 @@ body.is-mobile-app .ms-toast-stack {
 
 .m-tab-btn.is-active svg {
   transform: translateY(-1px) scale(1.06);
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 240ms var(--gd-ease-spring);
 }
 
 /* Cards & Surfaces */
@@ -264,7 +264,7 @@ body.is-mobile-app .ms-toast-stack {
   justify-content: center;
   padding: 4px;
   border-radius: 999px;
-  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 280ms var(--gd-ease-spring);
 }
 
 .m-jelly-stage::before {
@@ -278,7 +278,7 @@ body.is-mobile-app .ms-toast-stack {
 }
 
 .m-jelly-stage.is-bouncing {
-  animation: m-jelly-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: m-jelly-pop 480ms var(--gd-ease-spring);
 }
 
 .m-home-greeting {
@@ -318,11 +318,11 @@ body.is-mobile-app .ms-toast-stack {
   font-size: 0.77rem;
   font-weight: 650;
   color: var(--ink-secondary);
-  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), background 160ms ease, color 160ms ease, border-color 160ms ease;
+  transition: transform 200ms var(--gd-ease-spring), background 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 
 .m-toy-pill:active {
-  transform: scale(0.9);
+  transform: scale(.95);
 }
 
 .m-toy-pill.is-active {
@@ -362,7 +362,7 @@ body.is-mobile-app .ms-toast-stack {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 180ms ease;
+  transition: transform 200ms var(--gd-ease-spring), border-color 180ms ease;
 }
 
 .m-inspire-card:active {
@@ -452,7 +452,7 @@ body.is-mobile-app .ms-toast-stack {
   border-radius: 999px;
   background: var(--bg-surface);
   box-shadow: var(--shadow-xs);
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 240ms var(--gd-ease-spring);
   pointer-events: none;
 }
 
@@ -528,11 +528,11 @@ body.is-mobile-app .ms-toast-stack {
   justify-content: center;
   flex-shrink: 0;
   box-shadow: var(--shadow-brand);
-  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 160ms ease;
+  transition: transform 200ms var(--gd-ease-spring), opacity 160ms ease;
 }
 
 .m-send-btn:active:not(:disabled) {
-  transform: scale(0.86);
+  transform: scale(.95);
 }
 
 .m-send-btn:disabled {
@@ -664,7 +664,7 @@ body.is-mobile-app .ms-toast-stack {
 }
 
 .m-stop-btn:active {
-  transform: scale(0.92);
+  transform: scale(.95);
 }
 
 .m-bubble .ms-md-codewrap,
@@ -708,7 +708,7 @@ body.is-mobile-app .ms-toast-stack {
 }
 
 .m-msg-bar button:active {
-  transform: scale(0.92);
+  transform: scale(.95);
   color: var(--brand);
 }
 
@@ -726,11 +726,11 @@ body.is-mobile-app .ms-toast-stack {
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   aspect-ratio: 1 / 1;
-  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 200ms var(--gd-ease-spring);
 }
 
 .m-gallery-tile:active {
-  transform: scale(0.96);
+  transform: scale(.984);
 }
 
 .m-gallery-tile img {
@@ -782,7 +782,15 @@ body.is-mobile-app .ms-toast-stack {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: m-fade-in 160ms ease-out both;
+  transition: opacity var(--gd-time-press) var(--gd-ease-out);
+}
+.m-sheet-scrim[data-state="closed"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.m-sheet-scrim[data-state="closed"] .m-sheet {
+  transform: translateY(100%);
+  transition: transform var(--gd-time-press) var(--gd-ease-in);
 }
 
 .m-sheet {
@@ -795,8 +803,7 @@ body.is-mobile-app .ms-toast-stack {
   display: flex;
   flex-direction: column;
   padding-bottom: max(16px, env(safe-area-inset-bottom, 16px));
-  animation: m-sheet-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform;
+  transition: transform var(--gd-time-reveal) var(--gd-ease-out);
 }
 
 .m-sheet-drag-zone {
@@ -814,6 +821,7 @@ body.is-mobile-app .ms-toast-stack {
 }
 
 .m-sheet-head {
+  touch-action: pan-x pinch-zoom;
   padding: 6px 16px 12px;
   display: flex;
   align-items: center;
@@ -920,13 +928,13 @@ body.is-mobile-app .ms-toast-stack {
   to { opacity: 1; }
 }
 
-@keyframes m-sheet-up {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+@starting-style {
+  .m-sheet-scrim { opacity: 0; }
+  .m-sheet { transform: translateY(100%); }
 }
 
 @keyframes m-view-in {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: .6; transform: translateY(var(--gd-arrival-y, 7px)); }
   to { opacity: 1; transform: none; }
 }
 

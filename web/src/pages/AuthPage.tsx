@@ -15,6 +15,7 @@ import { PolicyLinks } from '../ui/PolicyLinks';
 import { Button, SegmentedTabs } from '../ui/Primitives';
 import { RecoveryPanel } from '../ui/RecoveryPanel';
 import './auth.css';
+import './accountMotion.css';
 
 const returnKey = 'gdai:return-to';
 const remixKey = 'gdai:pending-remix-share';
@@ -251,7 +252,7 @@ export function AuthPage({ mobile = false }: { mobile?: boolean }) {
             options={[{ value: 'login', label: '账号登录' }, { value: 'register', label: '注册账号' }]}
           />
         ) : <p className="gd-auth-context">目前暂停注册，请使用已有账号登录。</p>}
-        <form className="gd-auth-form" onSubmit={submit} aria-busy={submitting}>
+        <form className="gd-auth-form" data-view={tab} onSubmit={submit} aria-busy={submitting}>
           {expired && <div role="status">登录状态已过期，请重新登录。</div>}
           {error && <div id="auth-error-alert" ref={errorRef} tabIndex={-1} role="alert">{error}</div>}
           <div className="ms-field">

@@ -27,10 +27,11 @@ function titleFrom(prompt: string, fallback: string) {
   return Array.from(first || fallback).slice(0, 30).join('');
 }
 
-export default function StudioLauncher({ account, input, selected, onClose, openAssistant }: {
+export default function StudioLauncher({ open, account, input, selected, onClose, openAssistant }: {
   account: boolean;
   input: LaunchInput;
   selected?: StudioKind;
+  open: boolean;
   onClose: () => void;
   openAssistant: () => void;
 }) {
@@ -131,7 +132,7 @@ export default function StudioLauncher({ account, input, selected, onClose, open
     ...(user?.role === 'admin' ? [{ label: '管理后台', icon: ShieldCheck, path: routeToPath({ page: 'admin', section: 'overview' }) }] : []),
   ];
 
-  return <Modal open onOpenChange={(open) => !open && onClose()}
+  return <Modal open={open} onOpenChange={(open) => !open && onClose()}
     title={account ? '个人菜单' : '选择创作工作室'}
     description={account ? `${user?.displayName || user?.username || '果冻 AI 用户'}` : '同一份想法可以从任意工作室开始。项目会自动保存。'} wide>
     {account ? <div className="gd-launch-account">

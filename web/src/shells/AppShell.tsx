@@ -1,3 +1,4 @@
+import { useExitPresence } from '../core/motion';
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -125,7 +126,13 @@ export function AppShell({
   const [tasksOpen, setTasksOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const commandVisible = useExitPresence(cmdOpen || null);
+  const notificationsVisible = useExitPresence(notifOpen || null);
+  const tasksVisible = useExitPresence(tasksOpen || null);
+  const diagnosticsVisible = useExitPresence(diagnosticsOpen || null);
   const [toolboxOpen, setToolboxOpen] = useState(false);
+  const showToolbox = useExitPresence(toolboxOpen || null);
+  const showScrim = useExitPresence(mobileMenuOpen || null);
   const [announceDismissed, setAnnounceDismissed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [renameTarget, setRenameTarget] = useState<{ id: string; title: string } | null>(null);
@@ -153,7 +160,10 @@ export function AppShell({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setToolboxOpen(false);
+      if (e.key === 'Escape') {
+        toolboxRef.current?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus({ preventScroll: true });
+        setToolboxOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -265,14 +275,15 @@ export function AppShell({
   const isStudioRoute = route.page === 'studio';
 
   return (
-    <div className={`ms-shell ${collapsed ? 'is-collapsed' : ''} ${zenMode && !drawerMode ? 'is-zen' : ''} ${isStudioRoute ? 'is-studio-route' : ''}`}>
+    <div data-resizable={manualCollapse != null || undefined} className={`ms-shell ${collapsed ? 'is-collapsed' : ''} ${zenMode && !drawerMode ? 'is-zen' : ''} ${isStudioRoute ? 'is-studio-route' : ''}`}>
       <a className="skip-link visually-hidden" href="#ms-main-content">
         跳到主要内容
       </a>
 
-      {mobileMenuOpen && (
+      {showScrim && (
         <div
           className="ms-drawer-scrim"
+          inert={!mobileMenuOpen}
           aria-hidden="true"
           onClick={() => setMobileMenuOpen(false)}
         />
@@ -700,8 +711,10 @@ export function AppShell({
               >
                 <MoreHorizontal size={18} />
               </Button>
-              {toolboxOpen && (
-                <div className="ms-toolbox-menu" role="menu" aria-label="工作台工具箱">
+              {showToolbox && (
+                <div inert={!toolboxOpen}
+                  onClickCapture={() => toolboxRef.current?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus({ preventScroll: true })}
+                  className="ms-toolbox-menu" role="menu" aria-label="工作台工具箱">
                   <div className="ms-toolbox-group">专注与显示</div>
                   {route.page === 'studio' && (
                     <button
@@ -800,7 +813,7 @@ export function AppShell({
 
       {drawerMode && !mobileMenuOpen && !isStudioRoute && <MobileBottomNav />}
 
-      {cmdOpen && (
+      {commandVisible && (
         <Suspense fallback={null}>
           <CommandPalette
             open={cmdOpen}
@@ -810,17 +823,17 @@ export function AppShell({
           />
         </Suspense>
       )}
-      {notifOpen && (
+      {notificationsVisible && (
         <Suspense fallback={null}>
           <NotificationDrawer open={notifOpen} onOpenChange={setNotifOpen} />
         </Suspense>
       )}
-      {tasksOpen && (
+      {tasksVisible && (
         <Suspense fallback={null}>
           <TaskCenterDrawer open={tasksOpen} onOpenChange={setTasksOpen} />
         </Suspense>
       )}
-      {diagnosticsOpen && (
+      {diagnosticsVisible && (
         <Suspense fallback={null}>
           <DiagnosticsModal open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen} />
         </Suspense>

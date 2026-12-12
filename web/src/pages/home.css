@@ -175,17 +175,14 @@
 .gd-home-jelly {
   position: fixed;
   z-index: var(--z-companion, 54);
-  top: var(--jelly-y, 170px);
-  left: var(--jelly-x, 20px);
+  top: 0;
+  left: 0;
   display: grid;
   place-items: center;
   width: 76px;
   height: 76px;
   pointer-events: none;
-  transform: scale(var(--jelly-zoom, 1));
   transform-origin: center;
-  transition: top 380ms var(--ease-out), left 380ms var(--ease-out), transform 380ms var(--ease-out);
-  will-change: top, left, transform;
 }
 
 .gd-home-jelly .ms-orb-stage {
@@ -1244,7 +1241,70 @@
   }
 }
 
-.gd-home[data-docked='true'] .gd-wordmark img { visibility: hidden; }
+.gd-home[data-docked='true'] .gd-wordmark img { opacity: 0; }
+
+@keyframes gd-home-confirm {
+  from { transform: scale(.78) rotate(-8deg); }
+  65% { transform: scale(1.08) rotate(2deg); }
+}
+
+@keyframes gd-home-change {
+  from { opacity: .45; translate: 0 3px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .gd-home-jelly[data-moving] {
+    transition: transform var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-wordmark img {
+    transition: opacity var(--gd-time-press) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-home[data-docked='true'] .gd-wordmark img {
+    transition-delay: 70ms;
+  }
+
+  :root:not([data-motion="reduced"]) .gd-composer-bar { position: relative; }
+  :root:not([data-motion="reduced"]) .gd-composer-bar::before {
+    content: "";
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--brand-border), transparent);
+    transform: scaleX(0);
+    transition: transform var(--gd-time-reveal) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) .gd-composer:is(:focus-within, [data-dragging=true]) .gd-composer-bar::before {
+    transform: scaleX(1);
+  }
+  :root:not([data-motion="reduced"]) .gd-composer[data-dragging=true] {
+    background-color: color-mix(in srgb, var(--brand-soft) 50%, var(--bg-surface));
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-attachment, .gd-launch-error, .gd-launch-progress, .gd-composer[data-ready=true] .gd-create-btn span) {
+    animation: gd-home-change var(--gd-time-move) var(--gd-ease-out);
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-modes button, .gd-launch-option)[aria-pressed=true]:focus svg,
+  :root:not([data-motion="reduced"]) .gd-assistant-checks [data-complete=true] svg {
+    animation: gd-home-confirm var(--gd-time-reveal) var(--gd-ease-spring);
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-filters, .gd-resume, .gd-launch-account, .gd-assistant-actions) > :is(a, button) {
+    transition: color var(--gd-time-press), border-color var(--gd-time-press), background-color var(--gd-time-move);
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-create-btn, .gd-gallery-tools > a, .gd-resume > *) svg:last-child {
+    transition: translate var(--gd-time-move) var(--gd-ease-spring);
+  }
+  :root:not([data-motion="reduced"]) :is(.gd-create-btn, .gd-gallery-tools > a, .gd-resume > *):focus-visible svg:last-child {
+    translate: 3px 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-motion="reduced"]) :is(.gd-create-btn, .gd-gallery-tools > a, .gd-resume > *):hover svg:last-child {
+      translate: 3px 0;
+    }
+  }
+  :root:not([data-motion="reduced"]) .gd-example:active { transform: scale(.987); }
+  :root:not([data-motion="reduced"]) .gd-example:nth-child(-n+4) .gd-print {
+    animation: gd-home-change var(--gd-time-move) var(--gd-ease-out);
+  }
+}
 .gd-resume:empty { display: none; }
 @media (max-width: 640px) {
   .gd-modes { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 4px; }

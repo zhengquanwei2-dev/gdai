@@ -58,7 +58,17 @@ input[type=range]{max-width:100%;accent-color:var(--ink);min-height:32px}.positi
 [data-mode=business-card] .poster{min-height:clamp(166px,54vw,340px);border-radius:5px}
 .poster.reverse{align-content:center}.poster.reverse img,.poster.reverse::after{display:none}
 .card-back strong{font:650 1.65rem/1.3 'Songti SC','SimSun',serif}.card-back p{margin:7px 0 0}
-@media (prefers-reduced-motion:no-preference){.poster.reverse{animation:flip .32s ease-out}@keyframes flip{from{transform:perspective(900px) rotateY(-82deg)}}}
+@media (prefers-reduced-motion:no-preference){
+  :root:not([data-motion="reduced"]) .poster.reverse{animation:flip .32s ease-out}
+  :root:not([data-motion="reduced"]) button:not(.drum){transition:background-color 140ms,color 140ms,scale 140ms ease-out}
+  :root:not([data-motion="reduced"]) button:not(.drum):enabled:active{scale:.97}
+  :root:not([data-motion="reduced"]) button[data-playing=true]::before{
+    content:"";display:inline-block;margin-right:.55em;width:3px;height:.9em;border-radius:2px;
+    background:currentColor;box-shadow:5px 0 currentColor,-5px 0 currentColor;animation:meter .7s ease-in-out infinite alternate
+  }
+  @keyframes flip{from{transform:perspective(900px) rotateY(-82deg)}}
+  @keyframes meter{from{transform:scaleY(.4)}to{transform:scaleY(1)}}
+}
 .poll-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;width:100%;font-size:.92rem}
 .poll-row progress{grid-column:1/-1}
 [data-mode=rhythm] .result{justify-items:center;text-align:center;gap:14px}
@@ -655,6 +665,7 @@ switch (mode) {
         return;
       }
       play.disabled = true;
+      play.dataset.playing = 'true';
       stop.disabled = false;
       if (mode === 'tone') playMotif(index, finish);
       else playLine(index, line(), rate, mode === 'dialogue' && index === 1 ? 0.82 : 1, finish, update);
@@ -670,6 +681,7 @@ switch (mode) {
       if (playing?.track) playing.track.currentTime = Number(progress.value);
     });
     function update(track) {
+      play.dataset.playing = String(!track.paused);
       play.textContent = track.paused ? '继续播放' : '暂停';
       play.disabled = false;
       stop.disabled = false;
@@ -680,6 +692,7 @@ switch (mode) {
       setRate(track.playbackRate);
     }
     function finish() {
+      play.dataset.playing = 'false';
       play.textContent = playText;
       play.disabled = !line();
       stop.disabled = true;
@@ -1108,7 +1121,7 @@ switch (mode) {
 
 export function buildShowcaseHtml(
   seed: ShowcaseSeed,
-  options: ShowcaseMedia & { welcomeAudio?: string } = {},
+  options: ShowcaseMedia & { welcomeAudio?: string; reducedMotion?: boolean } = {},
 ) {
   const sample = getShowcaseCase(seed.templateId);
   if (!sample) return null;
@@ -1150,7 +1163,8 @@ export function buildShowcaseHtml(
   const customLabels = copy.copy.some((text, index) => text !== sample.copy[index]);
   const config = JSON.stringify({ ...copy, slides, customLabels }).replace(/</g, '\\u003c');
   return (
-    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
+    '<!doctype html><html lang="zh-CN"' + (options.reducedMotion ? ' data-motion="reduced"' : '') +
+    '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     safe(copy.title) +
     '</title><style>:root{--paper:' +
     paper +

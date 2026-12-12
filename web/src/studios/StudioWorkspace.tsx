@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTabMotion } from '../core/motion';
 import { ProjectShareDialog } from '../ui/ProjectShareDialog';
 import {
   Code2,
@@ -38,6 +39,7 @@ import { ProjectAssetsStudio } from './files/ProjectAssetsStudio';
 import { studioPath } from './studioHandoff';
 import { StudioRefinementBar } from './StudioRefinementBar';
 import './studioWorkspace.css';
+import './studioMotion.css';
 
 const loadChatStudio = () => import('./chat/ChatStudio').then((m) => ({ default: m.ChatStudio }));
 const loadCodeStudio = () => import('./code/CodeStudio').then((m) => ({ default: m.CodeStudio }));
@@ -110,6 +112,7 @@ function ProjectStudios({ projectId, studio }: StudioWorkspaceProps) {
   const latestSequences = useRef(new Map<string, number>());
   const reloadTimerRef = useRef<number | null>(null);
   const refreshGlobalRef = useRef(false);
+  const studioTabs = useTabMotion(project ? studio : '');
   const studioRef = useRef<StudioKind>(studio);
   studioRef.current = studio;
 
@@ -471,7 +474,7 @@ function ProjectStudios({ projectId, studio }: StudioWorkspaceProps) {
               ))}
             </select>
           )}
-          <div className="ms-studio-switcher" role="tablist" aria-label="切换项目创作工坊">
+          <div ref={studioTabs} className="ms-studio-switcher" role="tablist" aria-label="切换项目创作工坊">
             {STUDIO_ORDER.map((kind, index) => {
               const Icon = STUDIO_ICONS[kind];
               const count = studioActiveCounts[kind];

@@ -84,6 +84,7 @@ function ScriptPlayer({ id, title, text }: { id: string; title: string; text: st
     <div className="gd-social-preview">
       <button type="button" className="gd-showcase-btn gd-showcase-btn-primary" onClick={listen} disabled={!text.trim()}>
         {playing ? <><Square size={15} /> 停止试听</> : <><Volume2 size={17} /> 试听台词</>}
+        {playing && <span className="gd-audio-meter" aria-hidden="true"><i /><i /><i /></span>}
       </button>
       {failed && <p role="status">设备暂时无法朗读中文，请查看下方台词。</p>}
       <p>{text}</p>

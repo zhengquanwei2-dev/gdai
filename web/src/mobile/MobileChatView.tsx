@@ -1,3 +1,4 @@
+import { reduceMotion } from '../core/motion';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectShareDialog } from '../ui/ProjectShareDialog';
 import {
@@ -138,7 +139,7 @@ export function MobileChatView({ projectId }: { projectId: string }) {
   }, [runningTask]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: reduceMotion() ? 'instant' : 'smooth' });
   }, [messages.length, streamText, runningTask?.id]);
 
   const own = !project?.ownerUserId || project.ownerUserId === user?.id;

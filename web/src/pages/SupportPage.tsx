@@ -10,6 +10,7 @@ import { Modal } from '../ui/Modal';
 import { Badge, Button, formatRelativeTime } from '../ui/Primitives';
 import questions from '../../../server/public/questions.json';
 import './support.css';
+import './accountMotion.css';
 
 const statuses = {
   open: '待处理',
@@ -82,7 +83,7 @@ export function SupportPage() {
         </label>
         {searching && (
           <div className="gd-help-results" role="status">
-            {results.length ? `找到 ${results.length} 个问题` : '未找到相关问题，试试其他关键词或提交工单。'}
+            <span key={results.length}>{results.length ? `找到 ${results.length} 个问题` : '未找到相关问题，试试其他关键词或提交工单。'}</span>
             <Button size="sm" variant="ghost" onClick={() => setQuery('')}>清空搜索</Button>
           </div>
         )}

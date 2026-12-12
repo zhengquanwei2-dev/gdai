@@ -31,6 +31,7 @@ import {
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { OrbPreferencesPanel } from '../orb/OrbPreferencesPanel';
+import './accountMotion.css';
 
 const settingsTabs = ['account', 'appearance', 'mascot', 'byok', 'security'] as const;
 type SettingsTab = typeof settingsTabs[number];
@@ -202,7 +203,7 @@ export function SettingsPage({
   };
 
   return (
-    <div className="ms-page">
+    <div className="ms-page gd-settings">
       <div className="ms-page-head">
         <div className="ms-page-title-lockup">
           {tab !== 'appearance' && tab !== 'mascot' && (
@@ -240,7 +241,7 @@ export function SettingsPage({
         <div className="ms-settings-split">
           <form onSubmit={handleSaveProfile} className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <span className="ms-avatar" style={{ inlineSize: 56, blockSize: 56, fontSize: '1.25rem' }}>
+              <span key={avatarUrl} className="ms-avatar" style={{ inlineSize: 56, blockSize: 56, fontSize: '1.25rem' }}>
                 {avatarUrl ? (
                   <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 ) : (
@@ -314,7 +315,7 @@ export function SettingsPage({
               <Badge tone="neutral">{billing?.plan.name || '标准方案'}</Badge>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <span className="ms-avatar" style={{ inlineSize: 60, blockSize: 60, fontSize: '1.35rem' }}>
+              <span key={avatarUrl} className="ms-avatar" style={{ inlineSize: 60, blockSize: 60, fontSize: '1.35rem' }}>
                 {avatarUrl ? (
                   <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 ) : (
@@ -476,7 +477,7 @@ export function SettingsPage({
                 <Badge tone="brand">品牌标签</Badge>
               </div>
               <div className="ms-progress">
-                <span style={{ width: '74%' }} />
+                <span key={accent} style={{ width: '74%' }} />
               </div>
             </div>
 
@@ -491,7 +492,7 @@ export function SettingsPage({
       )}
 
       {tab === 'byok' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="gd-settings-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="ms-card ms-card-pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -667,7 +668,7 @@ export function SettingsPage({
       )}
 
       {tab === 'security' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16 }}>
+        <div className="gd-settings-panel" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16 }}>
           <form onSubmit={handleChangePw} className="ms-card ms-card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Lock size={17} style={{ color: 'var(--brand)' }} />

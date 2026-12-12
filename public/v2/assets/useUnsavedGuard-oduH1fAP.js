@@ -1,0 +1,1 @@
+import{i as e}from"./rolldown-runtime-9C0vUP4u.js";import{cr as t}from"./lucide-vendor-CVCO-lDz.js";import{N as n}from"./index-CnO3sOb5.js";var r=e(t(),1);function i(e,t=`当前内容还有未保存的改动，确定离开吗？`,i){let{registerGuard:a}=n(),o=(0,r.useRef)(i);o.current=i,(0,r.useEffect)(()=>{if(!e)return;let n=a(e=>o.current&&!o.current(e)?null:t);return()=>{n()}},[e,t,a])}export{i as t};

@@ -9,7 +9,7 @@ import { trackQuick } from '../core/showcaseMetrics';
 import { getShowcaseCase } from '../showcase/catalog';
 import { useRouter } from '../core/router';
 import { playChime, speakText, stopSpeech } from '../core/sound';
-import { useAuth } from '../core/store';
+import { useAuth, useTheme } from '../core/store';
 import { basic, filled, formats, init, loadImg, names, pageSource, paint, reduced, revise, type Brief, type Ratio } from './art';
 import {
   clearQuickDraft, quickImportPath, readQuickDraft, readQuickImage, saveQuickDraft,
@@ -24,6 +24,7 @@ type Props = {
   mode: QuickMode;
   example?: boolean;
   trialId?: string;
+  open?: boolean;
   onClose: () => void;
 };
 
@@ -123,7 +124,9 @@ function SpeechPreview({ text }: { text: string }) {
 function Preview({ piece, brief, photo }: { piece: string; brief: Brief; photo?: HTMLImageElement }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [copied, setCopied] = useState('');
-  const html = useMemo(() => piece === 'page' ? pageSource(brief, photo) : '', [piece, brief, photo]);
+  const { motionPref } = useTheme();
+  const html = useMemo(() => piece === 'page' ? pageSource(brief, photo, undefined, motionPref === 'reduced') : '',
+    [piece, brief, photo, motionPref]);
   useEffect(() => {
     if (canvas.current) paint(canvas.current, brief, piece as Ratio, photo);
     setCopied('');
@@ -142,7 +145,7 @@ function Preview({ piece, brief, photo }: { piece: string; brief: Brief; photo?:
         <button type="button" disabled={!text.trim()} onClick={async () => {
           setCopied(await copyText(text) ? '已复制' : '请手动复制');
         }}>
-          <Copy size={15} />{copied || '复制'}
+          {copied === '已复制' ? <Check size={15} /> : <Copy size={15} />}{copied || '复制'}
         </button>
       </div>
       <h3>{brief.title}</h3>
@@ -152,7 +155,7 @@ function Preview({ piece, brief, photo }: { piece: string; brief: Brief; photo?:
   );
 }
 
-export default function QuickCreate({ prompt, image, mode, example, trialId, onClose }: Props) {
+export default function QuickCreate({ open = true, prompt, image, mode, example, trialId, onClose }: Props) {
   const { navigate } = useRouter();
   const { user } = useAuth();
   const [initial] = useState(() => (!prompt.trim() && !image && readQuickDraft()) || newDraft(prompt, image, mode, example, trialId));
@@ -277,7 +280,7 @@ export default function QuickCreate({ prompt, image, mode, example, trialId, onC
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog.Root open={open} onOpenChange={(open) => { if (!open) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="qc-overlay" />
         <Dialog.Content className="qc-dialog" onCloseAutoFocus={(event) => {
@@ -286,7 +289,7 @@ export default function QuickCreate({ prompt, image, mode, example, trialId, onC
         }}>
           <header className="qc-head">
             <Dialog.Title>试做作品</Dialog.Title>
-            <Dialog.Description>
+            <Dialog.Description data-busy={!!busy}>
               {busy || (synced ? '草稿在本机保留 7 天' : '本机存储空间不足，请下载作品')}
             </Dialog.Description>
             {confirm ? (
@@ -331,7 +334,7 @@ export default function QuickCreate({ prompt, image, mode, example, trialId, onC
                 ) : null}
               </div>
               <div className="qc-stage">
-                <Preview piece={piece} brief={brief} photo={photo} />
+                <Preview key={piece} piece={piece} brief={brief} photo={photo} />
               </div>
             </section>
             <fieldset className="qc-edit" disabled={!!busy}>
@@ -396,7 +399,7 @@ export default function QuickCreate({ prompt, image, mode, example, trialId, onC
           {error && <p role="alert" className="qc-error">{error}</p>}
           {draft.exported && (
             <div className="qc-feedback">
-              <span>{draft.adopted ? '已确认使用这份作品' : '这份作品已经用上了吗？'}</span>
+              <span key={String(!!draft.adopted)}>{draft.adopted ? '已确认使用这份作品' : '这份作品已经用上了吗？'}</span>
               <button type="button" aria-pressed={!!draft.adopted} disabled={!!busy} onClick={() => {
                 trackQuick(draft.adopted ? 'quick_unadopt' : 'quick_adopt', draft.id);
                 save({ ...draft, adopted: !draft.adopted });
@@ -408,7 +411,7 @@ export default function QuickCreate({ prompt, image, mode, example, trialId, onC
               <CloudUpload size={17} />{user ? '保存到项目' : '登录保存到项目'}
             </button>
             <button type="button" className="qc-primary" disabled={!!busy || !canExport} onClick={download}>
-              <Download size={17} />{modes.find(([key]) => key === draft.mode)?.[3]}
+              <Download size={17} /><span key={draft.mode}>{modes.find(([key]) => key === draft.mode)?.[3]}</span>
             </button>
           </footer>
         </Dialog.Content>

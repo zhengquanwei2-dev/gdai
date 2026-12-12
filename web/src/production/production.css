@@ -444,3 +444,88 @@
     padding-inline: 9px;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .pr-art > * {
+    animation: pr-proof-in var(--gd-time-reveal) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce :is(
+    .pr-note, .pr-warning, .pr-confirm, .pr-job, .pr-result, .pr-job img,
+    .pr-job [data-running], .pr-selection, .pr-download, .pr-item,
+    .pr-delivery-preview > div, .pr-delivery-preview :is(p, iframe),
+    details[open] > :not(summary)
+  ) {
+    animation: pr-reveal var(--gd-time-move) var(--gd-ease-out) backwards;
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce :is(.pr-item, .pr-delivery-preview > div) {
+    animation-delay: 65ms;
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce :is(.pr-item, .pr-delivery-preview > div):nth-child(-n+3) {
+    animation-delay: 25ms;
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce :is(
+    .pr-options button[aria-pressed="true"], .pr-roles button[aria-pressed="true"],
+    .pr-listen svg, .pr-item input:checked
+  ) {
+    animation: pr-select var(--gd-time-move) var(--gd-ease-spring);
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce [data-running="true"]::before {
+    content: '';
+    display: inline-block;
+    box-sizing: border-box;
+    width: .9em;
+    height: .9em;
+    margin-right: .5em;
+    vertical-align: -.05em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: pr-working 850ms linear infinite;
+  }
+
+  :root:not([data-motion="reduced"]) .pr-item a {
+    border-radius: 8px;
+    transition: background-color var(--gd-time-press) var(--gd-ease-out);
+  }
+
+  :root:not([data-motion="reduced"]) .pr-item a:focus-visible {
+    background-color: var(--pr-tint);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-motion="reduced"]) .pr-item a:hover {
+      background-color: var(--pr-tint);
+    }
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce :is(.pr-download, .pr-item a) svg {
+    transition: translate var(--gd-time-move) var(--gd-ease-spring);
+  }
+
+  :root:not([data-motion="reduced"]) .gd-produce :is(.pr-download, .pr-item a):focus-visible svg {
+    translate: 0 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-motion="reduced"]) .gd-produce :is(.pr-download, .pr-item a):hover svg {
+      translate: 0 2px;
+    }
+  }
+}
+
+@keyframes pr-proof-in {
+  from { opacity: .35; translate: 0 6px; scale: .985; }
+}
+@keyframes pr-reveal {
+  from { opacity: .25; translate: 0 5px; }
+}
+@keyframes pr-select {
+  from { scale: .96; }
+  65% { scale: 1.018; }
+}
+@keyframes pr-working {
+  to { rotate: 1turn; }
+}

@@ -37,6 +37,7 @@ import { RowActionMenu } from '../ui/RowActionMenu';
 import { CardGridSkeleton } from '../ui/Skeleton';
 import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { orbPlay } from '../orb/orbBridge';
+import './libraryMotion.css';
 
 export function ProjectsPage() {
   const { projects, projectsError, refreshProjects } = useProjects();
@@ -292,7 +293,7 @@ export function ProjectsPage() {
   };
 
   return (
-    <div className="ms-page">
+    <div className="ms-page gd-projects">
       <div className="ms-page-head">
         <div className="ms-page-title-lockup">
           <InlineOrbAvatar size={68} elevated initialAction="search" clickAction="wink" openQuickChat label="项目库 AI 助手" />
@@ -426,7 +427,7 @@ export function ProjectsPage() {
           }
         />
       ) : viewMode === 'grid' ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
+        <div className="gd-library-results" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: 16 }}>
           {filtered.map((p) => {
             const cat = p.category?.trim() || '默认分类';
             const checked = selectedIds.has(p.id);
@@ -434,8 +435,11 @@ export function ProjectsPage() {
             const rawSub = (p.latestMessage || p.description || '').trim();
             const subtitle = rawSub && rawSub !== p.title.trim() ? rawSub : '';
             return (
-              <article key={p.id} className="ms-card ms-card-interactive ms-cv-card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <article key={p.id} className="ms-card ms-card-interactive ms-cv-card"
+                data-selected={checked || undefined} data-removing={deleteTarget?.id === p.id || undefined}
+                style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div
+                  className="gd-project-cover"
                   style={{
                     height: hasCover ? 136 : 92,
                     background: 'linear-gradient(135deg, var(--brand-soft), var(--bg-subtle))',
@@ -484,6 +488,7 @@ export function ProjectsPage() {
                   </div>
                   <button
                     type="button"
+                    aria-pressed={checked}
                     aria-label={checked ? `取消选择 ${p.title}` : `选择 ${p.title}`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -612,9 +617,9 @@ export function ProjectsPage() {
                 <th scope="col">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="gd-library-results">
               {filtered.map((p) => (
-                <tr key={p.id}>
+                <tr key={p.id} data-removing={deleteTarget?.id === p.id || undefined}>
                   <td data-label="项目名称">
                     <button
                       type="button"
@@ -651,7 +656,7 @@ export function ProjectsPage() {
         </div>
       ) : (
         /* Kanban Board grouped by category */
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16, alignItems: 'start' }}>
+        <div className="gd-library-results" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16, alignItems: 'start' }}>
           {categories
             .filter((c) => c !== 'all')
             .map((cat) => {

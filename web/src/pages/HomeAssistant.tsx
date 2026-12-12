@@ -14,10 +14,11 @@ const checks = [
   { id: 'goal', label: '希望用户做什么', pattern: /预约|报名|购买|关注|联系|体验|参加|下载|行动/ },
 ];
 
-export default function HomeAssistant({ prompt, hasImage, mode, onClose, onApply }: {
+export default function HomeAssistant({ open, prompt, hasImage, mode, onClose, onApply }: {
   prompt: string;
   hasImage: boolean;
   mode: QuickMode;
+  open: boolean;
   onClose: () => void;
   onApply: (value: string) => void;
 }) {
@@ -41,7 +42,7 @@ export default function HomeAssistant({ prompt, hasImage, mode, onClose, onApply
     : `先写下主题或上传一张参考图，我可以帮你检查还缺哪些信息。当前选择的是${modeNames[mode]}。`;
 
   return <>
-    <Modal open onOpenChange={(open) => !open && onClose()} title="小果冻创作助手"
+    <Modal open={open} onOpenChange={(open) => !open && onClose()} title="小果冻创作助手"
       description="先检查需求，再决定要不要补充。这里的整理建议不会消耗积分。" wide>
       <div className="gd-assistant-body">
         <div className="gd-assistant-status">

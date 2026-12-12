@@ -9,6 +9,8 @@ import { AssetInspector } from '../studios/files/AssetInspector';
 import { assetKind, assetLabels } from '../studios/files/assetMedia';
 import { Badge, Button, EmptyState, SegmentedTabs, formatBytes, formatRelativeTime } from '../ui/Primitives';
 import { CardGridSkeleton } from '../ui/Skeleton';
+import '../studios/studioMotion.css';
+import './libraryMotion.css';
 
 const types = ['image', 'video', 'audio', 'document', 'workflow'] as const;
 
@@ -128,9 +130,10 @@ export function ResourcesPage() {
           description={filtered ? '清空搜索词或切换项目后再试。' : '上传图片、视频、音频、字幕或文档。工作室生成的作品也会保存在这里。'}
           action={filtered ? <Button variant="secondary" onClick={() => { setSearch(''); setType('all'); setProjectId(''); }}>重置筛选</Button> : undefined} />
       ) : view === 'grid' ? (
-        <div className="ms-resource-grid">
+        <div className="ms-resource-grid gd-library-results">
           {visible.map((file) => (
             <AssetCard key={file.id} file={file} files={visible} checked={actions.selected.has(file.id)} toggle={() => actions.toggle(file.id)}
+              removing={actions.removing.has(file.id)}
               open={() => setPreviewId(file.id)} details={`${file.projectTitle} · ${formatBytes(file.bytes)}`} />
           ))}
         </div>
@@ -138,9 +141,9 @@ export function ResourcesPage() {
         <div className="ms-table-wrap" role="region" aria-label="全部云端资产列表">
           <table className="ms-table ms-table-responsive">
             <thead><tr>{['文件名', '类型', '归属项目', '体积', '创建时间', '操作'].map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>
-            <tbody>
+            <tbody className="gd-library-results">
               {visible.map((file) => (
-                <tr key={file.id}>
+                <tr key={file.id} data-selected={actions.selected.has(file.id) || undefined} data-removing={actions.removing.has(file.id) || undefined}>
                   <td data-label="文件名">
                     <div className="gd-file-check">
                       <input type="checkbox" aria-label={`勾选资产 ${file.name}`} checked={actions.selected.has(file.id)} onChange={() => actions.toggle(file.id)} />

@@ -1,3 +1,4 @@
+import { useExitPresence } from '../core/motion';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreHorizontal } from 'lucide-react';
@@ -24,6 +25,7 @@ export function RowActionMenu({
   actions: RowMenuAction[];
 }) {
   const [open, setOpen] = useState(false);
+  const visible = useExitPresence(open || null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -89,13 +91,14 @@ export function RowActionMenu({
         <MoreHorizontal size={15} aria-hidden="true" />
       </button>
 
-      {open &&
+      {visible &&
         pos &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             ref={menuRef}
             className="ms-row-menu"
+            inert={!open}
             role="menu"
             aria-label={ariaLabel}
             style={{ top: pos.top, left: pos.left }}
@@ -110,6 +113,7 @@ export function RowActionMenu({
                   disabled={act.disabled}
                   className={`ms-row-menu-item ${act.danger ? 'is-danger' : ''}`}
                   onClick={() => {
+                    triggerRef.current?.focus({ preventScroll: true });
                     setOpen(false);
                     void act.onSelect();
                   }}

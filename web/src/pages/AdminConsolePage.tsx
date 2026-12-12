@@ -59,6 +59,7 @@ import { InlineOrbAvatar } from '../orb/InlineOrbAvatar';
 import { lazyWithRetry } from '../core/lazyWithRetry';
 import { CardGridSkeleton } from '../ui/Skeleton';
 import './admin/console.css';
+import './admin/consoleMotion.css';
 
 const AdminModelsPanel = lazyWithRetry(() => import('./AdminModelsPanel').then((m) => ({ default: m.AdminModelsPanel })), 'admin-models');
 const AdminOverviewPanel = lazyWithRetry(() => import('./admin/AdminOverviewPanel').then((m) => ({ default: m.AdminOverviewPanel })), 'admin-overview');
@@ -480,7 +481,7 @@ export function AdminConsolePage({ section }: { section: string }) {
       <AdminNavigation tab={tab} onSelect={selectTab} />
       <section id="admin-panel" className="admin-panel" role="tabpanel" aria-labelledby="admin-section-title" aria-busy={loadState?.loading}>
         <header className="admin-section-head">
-          <h2 id="admin-section-title"><activeItem.icon size={19} />{activeItem.label}</h2>
+          <h2 key={tab} id="admin-section-title"><activeItem.icon size={19} />{activeItem.label}</h2>
           <Button
             size="sm"
             variant="secondary"
@@ -490,7 +491,7 @@ export function AdminConsolePage({ section }: { section: string }) {
               if (!SELF_LOADING_TABS.has(tab)) void loadTab(tab);
             }}
           >
-            <RefreshCw size={14} /> {loadState?.loading ? '正在刷新' : '刷新数据'}
+            <RefreshCw key={refreshVersion} className="admin-refresh" size={14} /> {loadState?.loading ? '正在刷新' : '刷新数据'}
           </Button>
         </header>
         {loadState?.error && (
@@ -594,11 +595,11 @@ export function AdminConsolePage({ section }: { section: string }) {
               />
               全选当前结果
             </label>
-            <span role="status">{userQueryPending && !loadState?.error ? '查询中…' : `共 ${visibleUsers.length} 名用户`}</span>
+            <span role="status"><span className="admin-match" key={userQueryPending ? 'pending' : visibleUsers.length}>{userQueryPending && !loadState?.error ? '查询中…' : `共 ${visibleUsers.length} 名用户`}</span></span>
           </div>
           {checkedUsers.length > 0 && !userQueryPending && (
             <div className="ms-card" style={{ padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, background: 'var(--brand-soft)', borderColor: 'var(--brand)' }}>
-              <strong style={{ fontSize: '0.88rem' }}>已勾选 {checkedUsers.length} 名用户</strong>
+              <strong className="admin-match" key={checkedUsers.length} style={{ fontSize: '0.88rem' }}>已勾选 {checkedUsers.length} 名用户</strong>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <Button
                   size="sm"
@@ -1064,7 +1065,7 @@ export function AdminConsolePage({ section }: { section: string }) {
                           <Badge>{ADMIN_TICKET_CAT[ticketDetail.ticket.category] || ticketDetail.ticket.category}</Badge>
                           <span className="ms-hint">提交时间：{formatShortDateTime(ticketDetail.ticket.createdAt)}</span>
                         </div>
-                        <h2 style={{ margin: 0, fontSize: '1.08rem' }}>{ticketDetail.ticket.subject}</h2>
+                        <h2 className="admin-ticket-subject" key={ticketDetail.ticket.id} style={{ margin: 0, fontSize: '1.08rem' }}>{ticketDetail.ticket.subject}</h2>
                       </div>
                       <Button
                         size="sm"
@@ -1193,7 +1194,7 @@ export function AdminConsolePage({ section }: { section: string }) {
               aria-label="筛选全站项目"
             />
             <Switch label="仅看零内容空项目" checked={projectOnlyEmpty} onCheckedChange={setProjectOnlyEmpty} />
-            <span role="status" className="ms-hint">{visibleProjects.length} / {allProjects.length} 个项目</span>
+            <span role="status" className="ms-hint"><span className="admin-match" key={visibleProjects.length}>{visibleProjects.length} / {allProjects.length} 个项目</span></span>
           </div>
         <div className="ms-table-wrap" role="region" aria-label="全站项目列表">
           <table className="ms-table ms-table-responsive">
@@ -1269,7 +1270,7 @@ export function AdminConsolePage({ section }: { section: string }) {
               </a>
             </div>
           </div>
-          <span role="status" className="ms-hint">最近 {auditLogs.length} 条日志中匹配 {visibleLogs.length} 条</span>
+          <span role="status" className="ms-hint">最近 {auditLogs.length} 条日志中匹配 <span className="admin-match" key={visibleLogs.length}>{visibleLogs.length}</span> 条</span>
           <div className="ms-table-wrap" role="region" aria-label="安全审计日志">
             <table className="ms-table ms-table-responsive">
               <thead>

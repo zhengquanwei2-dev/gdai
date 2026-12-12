@@ -7,6 +7,7 @@ import './styles/layout.css';
 import './styles/pages.css';
 import './styles/studios.css';
 import './styles/effects.css';
+import './styles/motion.css';
 import { App } from './App';
 
 const rootEl = document.getElementById('root');
