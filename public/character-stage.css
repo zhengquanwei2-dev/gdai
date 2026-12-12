@@ -1,0 +1,174 @@
+/* Character stage — soft studio lighting, tiny editorial labels and physical props. */
+#top-tools .character-chip{display:flex;align-items:center;gap:5px;max-width:min(244px,34vw);min-width:0;padding:0;border:0;border-radius:0;background:transparent;color:#29493d;font:inherit;box-shadow:none}
+.character-chip-art{width:34px;height:34px;display:grid;place-items:center;flex:none}
+.character-chip moshu-mascot{width:34px;--mascot-size:34px}
+.character-chip-copy{min-width:0;display:grid;gap:2px}
+#current-work{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:180px;font-size:11px;font-weight:690;line-height:1.2}
+.work-now #header-stop{font-size:11px}
+.character-film{position:relative;display:grid;place-items:center;min-height:236px;overflow:hidden;background:radial-gradient(ellipse at 50% 89%,#b8d0a977 0 12%,transparent 50%),radial-gradient(ellipse at 50% 56%,#f8f3dc 0 28%,transparent 65%),linear-gradient(145deg,#edf2e2 2%,#e2ebd6 49%,#f3efe0 100%)}
+.film-mark{position:absolute;z-index:1;left:16px;top:15px;display:flex;align-items:center;gap:7px;color:#71816c;font-size:10px;letter-spacing:.08em}
+.film-mark i{width:7px;height:7px;border-radius:50%;background:#a4be6e;box-shadow:0 0 0 3px #a4be6e1c}
+.film-index{position:absolute;right:18px;top:14px;color:#71816e;font-variant-numeric:tabular-nums;font-size:11px}
+.character-set{position:relative;display:grid;place-items:center;width:100%;height:100%;min-height:236px}
+.set-ground{position:absolute;left:50%;bottom:30px;width:148px;height:15px;border-radius:50%;background:#405d3940;filter:blur(7px);transform:translateX(-50%)}
+.set-face{position:relative;z-index:1;display:grid;place-items:center;width:240px;height:210px;transform:translateY(4px)}
+.set-face moshu-mascot{--mascot-size:210px;width:min(100%,235px)}
+.character-rehearsal{display:grid;gap:13px}
+.rehearsal-heading{display:flex;align-items:center;justify-content:space-between;color:#405744}
+.rehearsal-heading b{font-size:14px}.rehearsal-heading>span{padding:3px 8px;border:1px solid #e3e8dc;border-radius:99px;background:#f6f6ef;color:#85907b;font-size:10px}
+.character-rehearsal .character-film{min-height:213px;border:1px solid #e6eadf;border-radius:17px}
+.character-rehearsal .character-set{min-height:213px}
+.character-rehearsal .set-ground{bottom:22px;width:116px}
+.character-rehearsal .set-face{width:172px;height:162px}
+.character-rehearsal .set-face moshu-mascot{--mascot-size:154px;width:min(100%,165px)}
+.character-rehearsal [data-scene-picker]{width:100%;min-height:42px;border:1px solid #dfe6da;border-radius:10px;background:#fffefa;padding:0 12px;color:#405744;font:inherit}
+.rehearsal-note{margin:0;color:#86917d;font-size:11px;line-height:1.5}
+.settings-dialog #dialog-content:has([data-rehearsal]) .settings-form{gap:12px}
+.settings-dialog #dialog-content:has([data-rehearsal]) .settings-form>.field{margin-bottom:3px}
+@media(max-width:680px){
+ #top-tools:has(.character-chip) .date{display:none}
+ #topbar .character-chip{gap:3px;max-width:40vw;padding:0}
+ #topbar .character-chip-art{width:30px;height:30px}
+ #topbar .character-chip moshu-mascot{--mascot-size:30px;width:30px}
+ #topbar #current-work{max-width:calc(40vw - 54px);font-size:10px}
+}
+@media(max-width:360px){
+ #topbar .character-chip{max-width:35vw}
+ #topbar #current-work{max-width:calc(35vw - 45px);font-size:9px}
+ #top-tools .top-panel{min-width:32px;justify-content:center;gap:0;padding:5px 7px}
+ #top-tools .top-panel>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+}
+@media(prefers-reduced-motion:reduce){.character-chip{transition:none;animation:none}}
+@media print{.character-chip,.character-rehearsal{display:none!important}}
+
+
+/* The actor walks on the input's upper edge, never over text or controls. */
+.character-composer-dock { min-width:0; }
+.persistent-character { position:relative; width:100%; height:62px; pointer-events:none; color:var(--ds-ink,#1c2f28); overflow:visible; contain:layout; }
+.persistent-character-rover { position:absolute; bottom:-5px; width:148px; display:flex; flex-direction:column; align-items:center; will-change:transform; }
+.persistent-character-art { position:relative; display:grid; place-items:center; isolation:isolate; cursor:pointer; }
+.persistent-character moshu-mascot { width:76px; --mascot-size:76px; filter:drop-shadow(0 3px 4px #1d3c2e14); }
+.persistent-character-shadow { position:absolute; z-index:-1; bottom:2px; left:26%; right:24%; height:5px; border-radius:50%; background:#2345351a; filter:blur(3px); }
+.persistent-character-copy {
+  display:inline-flex; gap:5px; align-items:center; max-width:170px;
+  padding:2px 9px 2px 7px; margin-bottom:2px;
+  border-radius:999px; border:1px solid var(--ds-line,#dce3d8);
+  background:color-mix(in srgb, #ffffff 92%, var(--ds-canvas,#f5f7f2));
+  box-shadow:0 2px 8px #1836280d;
+  font-size:11px; line-height:1.45; color:var(--ds-ink-muted,#55665d);
+  transition:background-color 180ms ease, border-color 180ms ease, color 180ms ease, opacity 180ms ease;
+}
+.persistent-character-dot {
+  width:6px; height:6px; border-radius:50%; flex:none;
+  background:#5c8d6e;
+}
+.persistent-character-name { font-weight:650; color:var(--ds-ink,#1c2f28); flex:none; }
+.persistent-character [data-character-label] { max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* State-driven badge styling */
+.persistent-character[data-scene='thinking'] .persistent-character-copy,
+.persistent-character[data-scene='queued'] .persistent-character-copy {
+  background:#f2f7f0; border-color:#bfd4c1; color:#2b5944;
+}
+.persistent-character[data-scene='thinking'] .persistent-character-dot,
+.persistent-character[data-scene='queued'] .persistent-character-dot {
+  background:#3e8864; animation:char-dot-pulse 1.3s ease-in-out infinite;
+}
+.persistent-character[data-scene='speaking'] .persistent-character-copy,
+.persistent-character[data-scene='coding'] .persistent-character-copy,
+.persistent-character[data-scene='painting'] .persistent-character-copy,
+.persistent-character[data-scene='wiring'] .persistent-character-copy,
+.persistent-character[data-scene='tool'] .persistent-character-copy {
+  background:#e6f2ea; border-color:#9fc4ad; color:#1c523f;
+}
+.persistent-character[data-scene='speaking'] .persistent-character-dot,
+.persistent-character[data-scene='coding'] .persistent-character-dot,
+.persistent-character[data-scene='painting'] .persistent-character-dot,
+.persistent-character[data-scene='wiring'] .persistent-character-dot,
+.persistent-character[data-scene='tool'] .persistent-character-dot {
+  background:#1f6f54; box-shadow:0 0 0 3px #1f6f5424; animation:char-dot-pulse 1.1s ease-in-out infinite;
+}
+.persistent-character[data-scene='success'] .persistent-character-copy {
+  background:#e4f4e8; border-color:#8ec29e; color:#1a5539;
+}
+.persistent-character[data-scene='success'] .persistent-character-dot { background:#22804e; }
+.persistent-character[data-scene='review'] .persistent-character-copy {
+  background:var(--ds-warn-soft,#fcf6e8); border-color:var(--ds-warn-border,#e5d2a8); color:var(--ds-warn,#945c1f);
+}
+.persistent-character[data-scene='review'] .persistent-character-dot { background:#c6862e; }
+.persistent-character[data-scene='failure'] .persistent-character-copy {
+  background:var(--ds-danger-soft,#fdf1ef); border-color:var(--ds-danger-border,#e9c4bd); color:var(--ds-danger,#b54539);
+}
+.persistent-character[data-scene='failure'] .persistent-character-dot { background:#c04c40; }
+
+/* Home hero mode: inviting companion above composer */
+.persistent-character[data-mode='home'] { height:112px; }
+.persistent-character[data-mode='home'] moshu-mascot { width:132px; --mascot-size:132px; }
+.persistent-character[data-mode='home'] .persistent-character-rover { width:176px; bottom:-7px; }
+.persistent-character[data-mode='home'][data-scene='idle'] .persistent-character-copy {
+  opacity:.88;
+}
+.persistent-character[data-mode='work'][data-scene='idle'] .persistent-character-copy {
+  opacity:0;
+  pointer-events:none;
+}
+.persistent-character[data-mode='work'][data-scene='idle']:hover .persistent-character-copy {
+  opacity:.95;
+}
+
+/* Compact studio header companion (Image / Workflow / Speech): inline, zero vertical form gap */
+.persistent-character[data-mode='compact'] {
+  width:auto; height:auto; overflow:visible; contain:none; pointer-events:auto;
+}
+.persistent-character[data-mode='compact'] .persistent-character-rover {
+  position:static; width:auto; transform:none !important;
+  flex-direction:row-reverse; align-items:center; gap:8px;
+  padding:4px 11px 4px 6px;
+  border-radius:999px;
+  border:1px solid var(--ds-line,#dce3d8);
+  background:var(--ds-surface,#ffffff);
+  box-shadow:var(--ds-shadow-xs);
+}
+.persistent-character[data-mode='compact'] moshu-mascot { width:38px; --mascot-size:38px; }
+.persistent-character[data-mode='compact'] .persistent-character-shadow { display:none; }
+.persistent-character[data-mode='compact'] .persistent-character-copy {
+  margin:0; padding:0; border:0; background:transparent !important; box-shadow:none;
+  max-width:180px; opacity:1 !important; visibility:visible !important;
+}
+.persistent-character[data-mode='compact'] [data-character-label] { max-width:130px; }
+.persistent-character[data-mode='compact'][data-scene='thinking'] .persistent-character-rover,
+.persistent-character[data-mode='compact'][data-scene='painting'] .persistent-character-rover,
+.persistent-character[data-mode='compact'][data-scene='wiring'] .persistent-character-rover,
+.persistent-character[data-mode='compact'][data-scene='speaking'] .persistent-character-rover {
+  border-color:#9fc4ad; background:#eef7f1;
+}
+.persistent-character[data-mode='compact'][data-scene='failure'] .persistent-character-rover {
+  border-color:var(--ds-danger-border,#e9c4bd); background:var(--ds-danger-soft,#fdf1ef);
+}
+.persistent-character[data-mode='compact'][data-scene='review'] .persistent-character-rover {
+  border-color:var(--ds-warn-border,#e5d2a8); background:var(--ds-warn-soft,#fcf6e8);
+}
+
+.persistent-character[data-direction='left'] .persistent-character-art { transform:scaleX(-1); }
+.persistent-character:not([data-scene='idle']) .persistent-character-art,
+.persistent-character[data-mode='compact'] .persistent-character-art { transform:none; }
+.persistent-character[data-walking='true'] .ms-body { animation:roam-body .48s ease-in-out infinite; }
+.persistent-character[data-walking='true'] .ms-foot-left { transform-origin:76px 125px; animation:roam-foot .48s ease-in-out infinite; }
+.persistent-character[data-walking='true'] .ms-foot-right { transform-origin:116px 125px; animation:roam-foot .48s ease-in-out -.24s infinite; }
+.persistent-character[data-walking='true'] .ms-arm-left { animation:roam-arm .48s ease-in-out infinite; }
+.persistent-character[data-walking='true'] .ms-arm-right { animation:roam-arm .48s ease-in-out -.24s infinite; }
+@keyframes char-dot-pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.25);opacity:.65} }
+@keyframes roam-body { 0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)} }
+@keyframes roam-foot { 0%,100%{transform:rotate(-12deg)}50%{transform:rotate(14deg) translateY(-2px)} }
+@keyframes roam-arm { 0%,100%{transform:rotate(7deg)}50%{transform:rotate(-9deg)} }
+@media(max-width:680px){
+  .persistent-character{height:50px}
+  .persistent-character moshu-mascot{width:64px;--mascot-size:64px}
+  .persistent-character[data-mode='home']{height:90px}
+  .persistent-character[data-mode='home'] moshu-mascot{width:108px;--mascot-size:108px}
+  .persistent-character[data-mode='compact']{height:auto}
+  .persistent-character[data-mode='compact'] moshu-mascot{width:34px;--mascot-size:34px}
+}
+html[data-motion='reduced'] .persistent-character * { animation:none!important; }
+@media(prefers-reduced-motion:reduce){html:not([data-motion='full']) .persistent-character *{animation:none!important}}
+@media print{.persistent-character{display:none!important}}

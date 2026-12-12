@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f8fa" />
+    <title>果冻AI · 创作工作台</title>
+    <link rel="icon" href="/favicon-jelly.svg?v=gdai3" type="image/svg+xml" />
+    <link rel="shortcut icon" href="/favicon.ico?v=gdai3" />
+    <script>
+      (() => {
+        try {
+          const pref = localStorage.getItem('gdai:theme') || localStorage.getItem('moshu:theme') || 'system';
+          const dark = pref === 'dark' || (pref === 'system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+          const theme = dark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = theme;
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.content = dark ? '#0d1016' : '#f7f8fa';
+        } catch {}
+      })();
+    </script>
+    <link rel="stylesheet" href="/mascot.css?v=20261204-10" />
+    <link rel="stylesheet" href="/fusion/fusion.css?v=20261204-10" />
+    <link rel="stylesheet" href="/moshu-v2.css?v=20261204-15" />
+    <link rel="stylesheet" href="/fx-v3.css?v=20261204-10" />
+    <link rel="stylesheet" href="/atelier-v4.css?v=20261205-image-1" />
+    <link rel="stylesheet" href="/chat-actions.css?v=20261204-10" />
+    <link rel="stylesheet" href="/speech-intent.css?v=20261204-1" />
+    <link rel="stylesheet" href="/auth-admin.css?v=20261204-17" />
+    <script type="module" src="/auth-admin.js?v=20261204-17"></script>
+    <script type="module" src="/fx-engine.js?v=20261204-10"></script>
+    <script type="module" src="/app.js?v=20261204-10"></script>
+  </head>
+  <body>
+    <div id="moshu-legacy-banner" role="region" aria-label="版本切换提示" style="position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;justify-content:center;gap:12px;padding:7px 14px;background:#0c6b53;color:#ffffff;font-size:13px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,0.14)">
+      <span>您正在使用果冻AI 经典兼容版工作台（数据与新版实时同步）</span>
+      <a href="/" style="padding:3px 10px;border-radius:999px;background:#ffffff;color:#0c6b53;text-decoration:none;font-weight:700">返回果冻AI 新版</a>
+      <button type="button" onclick="this.parentElement.remove()" aria-label="关闭提示" style="background:transparent;border:none;color:#ffffff;cursor:pointer;font-size:15px;padding:0 4px">×</button>
+    </div>
+    <a class="skip-link" href="#screen">跳到主内容</a>
+    <button type="button" id="sidebar-shade" aria-label="收起导航" hidden></button>
+    <aside id="sidebar" aria-label="主导航">
+      <div class="sidebar-top">
+        <a class="brand" href="#/">
+          <img src="/brand.svg" width="30" height="30" alt="" />
+          <span><strong>果冻AI</strong><small>JELLY AI · GDAI</small></span>
+        </a>
+        <button type="button" class="icon-button desktop-collapse" data-action="toggle-sidebar" aria-label="收起侧栏" title="收起侧栏">
+          <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#panel-left-close" /></svg>
+        </button>
+        <button type="button" class="icon-button mobile-close" data-action="close-menu" aria-label="收起导航" title="收起导航">
+          <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x" /></svg>
+        </button>
+      </div>
+      <button type="button" class="new-chat" data-action="new">
+        <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#plus" /></svg>开始创作
+      </button>
+      <div class="side-scroll">
+        <div class="nav-title">工作空间</div>
+        <nav id="workspace-nav"></nav>
+        <div class="nav-group-title">
+          <div class="nav-title">最近项目</div>
+          <a href="#/projects" aria-label="查看全部项目">全部 ›</a>
+        </div>
+        <div id="recent-projects"></div>
+      </div>
+      <div class="side-bottom">
+        <div class="side-bottom-row">
+          <button type="button" class="nav-item" data-action="settings">
+            <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#settings" /></svg><span>工作台设置</span>
+          </button>
+          <button type="button" class="icon-button theme-toggle-btn" data-action="toggle-theme" aria-label="切换浅色或深色主题" title="切换深色/浅色主题">
+            <svg class="icon" data-theme-icon aria-hidden="true"><use href="/vendor/lucide/icons.svg#moon" /></svg>
+          </button>
+        </div>
+        <button type="button" class="space-user" data-action="change-avatar" title="点击更换个人头像">
+          <span class="user-mark" data-user-avatar-slot><img src="/avatar-user.svg" width="32" height="32" alt="" /></span>
+          <div class="space-user-meta"><strong>个人工作空间</strong><small>点击更换头像</small></div>
+          <span class="space-user-edit" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#pencil" /></svg></span>
+        </button>
+      </div>
+    </aside>
+    <main id="main">
+      <header id="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-button mobile-menu" data-action="menu" aria-label="打开导航" title="打开导航">
+            <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#menu" /></svg>
+          </button>
+          <button type="button" class="icon-button sidebar-expand-btn" data-action="toggle-sidebar" aria-label="展开侧栏" title="展开侧栏">
+            <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#panel-left-open" /></svg>
+          </button>
+          <div id="crumb"></div>
+        </div>
+        <div class="topbar-right">
+          <button type="button" class="cmd-trigger" data-action="open-command-palette" title="快速搜索与跳转 (Ctrl+K)">
+            <svg class="icon" aria-hidden="true"><use href="/vendor/lucide/icons.svg#search" /></svg>
+            <span>搜索或跳转…</span>
+            <kbd id="cmd-kbd-hint" aria-hidden="true">Ctrl K</kbd>
+          </button>
+          <div id="top-tools"></div>
+          <div id="global-task-center"></div>
+        </div>
+      </header>
+      <div id="screen" tabindex="-1"></div>
+    </main>
+    <dialog id="dialog"><div id="dialog-content"></div></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>请启用 JavaScript 以使用模枢创作工作台。</noscript>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+version: 1.3.19
+cache: true
+interface:
+  customWelcome: '今天，想一起做点什么？'
+  modelSelect: true
+endpoints:
+  custom:
+    - name: Moshu
+      apiKey: '${MOSHU_LIBRECHAT_SECRET}'
+      baseURL: 'http://127.0.0.1:3080/v1'
+      headers:
+        X-Moshu-Conversation: '{{LIBRECHAT_BODY_CONVERSATIONID}}'
+        X-Moshu-Message: '{{LIBRECHAT_BODY_MESSAGEID}}'
+      models:
+        default: ['auto', 'chat', 'code', 'image', 'comfy']
+        fetch: false
+      titleConvo: false
+      modelDisplayLabel: '小枢'

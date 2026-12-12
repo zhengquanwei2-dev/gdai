@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {chromium} from '../../.upstream/librechat/node_modules/playwright/index.mjs';
+
+test('源码连续阅读、格式化引用与设置草稿/离开保护',{timeout:60000},async()=>{
+  const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/coding-desk.css"><link rel="stylesheet" href="/provider-settings.css"><style>*{box-sizing:border-box}body{margin:0}#source{height:650px}#settings{max-width:1200px}</style><main id="source"></main><main id="settings" hidden></main><script type="module">
+  import {sourceBrowserMarkup,mountSourceBrowser} from '/coding-source.js';
+  import {mountSettings} from '/provider-settings.js';
+  window.contents={'main.js':Array.from({length:220},(_,i)=>'export const line'+i+' = '+i+';').join('\\n'),'other.js':'export const other = true;','index.html':'<html><body><h1>Unique marker</h1><p>Text</p></body></html>'};
+  window.project={id:'round2-fixture',sourceRevision:1,preview:'main.js',codeDraft:{entry:'main.js',updatedAt:1}};
+  const source=document.querySelector('#source');window.controller=new AbortController();
+  window.mountSource=()=>{source.innerHTML=sourceBrowserMarkup(()=> '');window.reader=mountSourceBrowser(source,{signal:window.controller.signal,api:async path=>path.endsWith('/source')||path.endsWith('/draft-source')?{files:Object.keys(window.contents).map(path=>({path,text:true}))}:{content:window.contents[decodeURIComponent(path.split('/').at(-1))]},useFile:(path,ref)=>window.reference={path,...ref}});window.reader.updateProject(window.project)};
+  window.mountSource();
+  window.providers=[{id:'fixture',name:'Test provider',adapter:'openai-compatible',baseUrl:'https://example.invalid/v1',capabilities:['chat','coding'],hasKey:true,models:[{id:'alpha',capabilities:['chat']},{id:'beta',capabilities:['coding']}]}];window.defaults={chat:{providerId:'fixture',modelId:'alpha'}};window.legacy={comfy:{baseUrl:'http://localhost:8188',proxyUrl:''}};window.calls=[];
+  window.api=async(path,options={})=>{window.calls.push({path,...options});if(path==='/api/providers')return{providers:structuredClone(window.providers)};if(path==='/api/model-defaults'){if(options.method)window.defaults=options.body;return structuredClone(window.defaults)}if(path==='/api/settings'){if(options.method)Object.assign(window.legacy,options.body);return{settings:structuredClone(window.legacy)}}if(path==='/api/providers/fixture'){Object.assign(window.providers[0],options.body);delete window.providers[0].apiKey;return{id:'fixture'}}throw Error('unexpected '+path)};
+  window.mountSettings=()=>{document.querySelector('#source').hidden=true;document.querySelector('#settings').hidden=false;window.settings=mountSettings(document.querySelector('#settings'),{api:window.api,icon:()=>''})};
+  </script>`;
+  const server=createServer(async(req,res)=>{if(req.url==='/')return res.end(html);try{if(!/^\/[\w/.-]+$/.test(req.url)||req.url.includes('..'))throw Error();res.setHeader('Content-Type',req.url.endsWith('.css')?'text/css':'application/javascript');res.end(await readFile(new URL('../../public'+req.url,import.meta.url)))}catch{res.writeHead(404);res.end()}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
+  try{
+    browser=await chromium.launch({headless:true,executablePath:process.env.MOSHU_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+    const page=await browser.newPage({viewport:{width:1200,height:900}});page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('.cm-editor').waitFor();
+    await page.locator('#desk-goto').fill('150');await page.locator('#desk-goto-button').click();
+    await page.waitForFunction(()=>document.querySelector('#desk-selection').textContent==='第 150 行');
+    await page.locator('#desk-find-toggle').click();await page.locator('#desk-find').fill('line149');
+    const scroll=await page.locator('.cm-scroller').evaluate(el=>el.scrollTop);
+    await page.evaluate(()=>{window.contents['other.js']='export const other = false;';window.project={...window.project,sourceRevision:2};window.reader.updateProject(window.project)});
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator('#desk-find').inputValue(),'line149');
+    assert.ok(Math.abs(await page.locator('.cm-scroller').evaluate(el=>el.scrollTop)-scroll)<5,'其他文件更新不打断当前阅读');
+    await page.locator('[data-file-path="other.js"]').click();await page.waitForFunction(()=>document.querySelector('.desk-path').textContent==='other.js'&&!document.querySelector('#desk-ask').disabled);
+    await page.locator('[data-file-path="main.js"]').click();await page.waitForFunction(()=>document.querySelector('#desk-find').value==='line149');
+    await page.waitForFunction(expected=>Math.abs(document.querySelector('.cm-scroller').scrollTop-expected)<5,scroll);
+    await page.evaluate(()=>{window.controller.abort();window.controller=new AbortController();window.mountSource()});
+    await page.locator('.cm-editor').waitFor();await page.waitForFunction(()=>document.querySelector('#desk-find').value==='line149');
+    await page.waitForFunction(expected=>Math.abs(document.querySelector('.cm-scroller').scrollTop-expected)<5,scroll);
+    await page.locator('[data-file-path="index.html"]').click();await page.waitForFunction(()=>document.querySelector('.desk-path').textContent==='index.html'&&!document.querySelector('#desk-ask').disabled);
+    await page.locator('#desk-format').check();await page.waitForFunction(()=>document.querySelector('#desk-diff-note').textContent.includes('只读格式化'));
+    await page.locator('#desk-find-toggle').click();await page.locator('#desk-find').fill('Unique marker');await page.locator('#desk-ask').click();
+    assert.deepEqual(await page.evaluate(()=>window.reference),{path:'index.html',fromLine:1,toLine:1,text:'Unique marker'});
+    await page.evaluate(()=>{window.controller.abort();window.mountSettings()});await page.locator('[name="baseUrl"]').waitFor();
+    await page.locator('[name="apiKey"]').fill('memory-only-test-key');
+    await page.locator('[data-settings-tab="comfy"]').click();await page.locator('[name="proxyUrl"]').fill('http://localhost:9999');
+    await page.locator('[data-settings-tab="appearance"]').click();await page.locator('[name="characterIntensity"]').selectOption('expressive');
+    await page.locator('[data-settings-tab="defaults"]').click();await page.locator('[name="chat"]').selectOption('');
+    await page.locator('[data-settings-tab="comfy"]').click();assert.equal(await page.locator('[name="proxyUrl"]').inputValue(),'http://localhost:9999');
+    await page.locator('[data-settings-tab="appearance"]').click();assert.equal(await page.locator('[name="characterIntensity"]').inputValue(),'expressive');
+    await page.locator('[data-settings-tab="defaults"]').click();assert.equal(await page.locator('[name="chat"]').inputValue(),'');
+    await page.locator('[data-settings-tab="providers"]').click();assert.equal(await page.locator('[name="apiKey"]').inputValue(),'memory-only-test-key');
+    assert.equal(await page.evaluate(()=>Object.values(localStorage).concat(Object.values(sessionStorage)).some(v=>v.includes('memory-only-test-key'))),false);
+    await page.evaluate(()=>{window.settings.beforeLeave().then(result=>window.leaveResult=result)});await page.locator('[data-leave="stay"]').click();await page.waitForFunction(()=>window.leaveResult===false);
+    await page.locator('.ps-model-roles summary').click();await page.locator('[data-model-search]').fill('beta');assert.equal(await page.locator('.ps-model-role-row:not([hidden])').count(),1);
+    await page.evaluate(()=>{window.settings.beforeLeave().then(result=>window.leaveResult=result)});await page.locator('[data-leave="save"]').click();await page.waitForFunction(()=>window.leaveResult===true);
+    assert.equal(await page.evaluate(()=>window.legacy.comfy.proxyUrl),'http://localhost:9999');assert.equal(await page.evaluate(()=>window.defaults.chat),null);
+    assert.equal(await page.evaluate(()=>window.settings.hasUnsavedChanges()),false);assert.deepEqual(errors,[]);
+  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}
+});

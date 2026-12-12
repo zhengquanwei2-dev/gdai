@@ -1,0 +1,24 @@
+{
+  "name": "果冻AI · 全能 AI 创作工作台",
+  "short_name": "果冻AI",
+  "description": "一站打通深度对话、图像暗房、多轨配音、实时网页编程、灵感白板与可视化节点工作流的云端 AI 创作空间。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f5",
+  "theme_color": "#2b7a68",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/favicon-jelly.svg?v=gdai3",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png?v=gdai3",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

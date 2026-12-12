@@ -1,0 +1,63 @@
+[
+  {
+    "name": "is-node-process",
+    "version": "1.2.0",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": null,
+    "packageContributors": null,
+    "packageRepository": {
+      "type": "git",
+      "url": "https://github.com/mswjs/is-node-process"
+    },
+    "file": "is-node-process-1.2.0.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "node-ensure",
+    "version": "0.0.0",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": "Carl A. Bauer",
+    "packageContributors": null,
+    "packageRepository": {
+      "type": "git",
+      "url": "https://github.com/bauerca/node-ensure.git"
+    },
+    "file": "node-ensure-0.0.0.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "react-remove-scroll-bar",
+    "version": "2.3.8",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": "Anton Korzunov <thekashey@gmail.com>",
+    "packageContributors": null,
+    "packageRepository": "https://github.com/theKashey/react-remove-scroll-bar",
+    "file": "react-remove-scroll-bar-2.3.8.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "use-composed-ref",
+    "version": "1.4.0",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": null,
+    "packageContributors": null,
+    "packageRepository": {
+      "type": "git",
+      "url": "git+https://github.com/Andarist/use-composed-ref.git"
+    },
+    "file": "use-composed-ref-1.4.0.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  }
+]

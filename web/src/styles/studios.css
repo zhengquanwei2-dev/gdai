@@ -1,0 +1,1032 @@
+@layer studios {
+  .ms-studio-root {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--topbar-h));
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .ms-shell.has-mini-audio .ms-studio-root {
+    height: calc(100dvh - var(--topbar-h) - 62px);
+  }
+
+  .ms-studio-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 16px;
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(18px) saturate(1.4);
+    border-bottom: 1px solid var(--border-hairline);
+    flex-shrink: 0;
+    overflow-x: auto;
+  }
+
+  .ms-studio-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .ms-studio-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  .ms-studio-pane[hidden] {
+    display: none !important;
+  }
+
+  /* Chat Studio */
+  .ms-chat-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .ms-chat-grid.has-artifact {
+    grid-template-columns: 220px minmax(0, 1fr) minmax(320px, 42%);
+  }
+  .ms-chat-grid.no-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-chat-grid.no-sidebar.has-artifact {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 44%);
+  }
+  .ms-chat-sidebar {
+    border-inline-end: 1px solid var(--border-hairline);
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(16px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px;
+    gap: 10px;
+  }
+  .ms-chat-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--bg-aura), var(--bg-canvas);
+  }
+  .ms-chat-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border-hairline);
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(16px);
+  }
+  .ms-chat-header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+  .ms-chat-title {
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .ms-chat-header-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ms-chat-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px clamp(14px, 3vw, 36px);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .ms-msg-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 820px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  .ms-msg-row.is-user {
+    align-items: flex-end;
+  }
+  .ms-msg-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+  }
+  .ms-msg-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0.28;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  .ms-msg-row:hover .ms-msg-actions,
+  .ms-msg-row:focus-within .ms-msg-actions {
+    opacity: 1;
+  }
+  .ms-msg-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--ink-secondary);
+    font-size: 0.74rem;
+  }
+  .ms-msg-actions button:hover {
+    color: var(--brand);
+  }
+  .ms-chat-dropzone {
+    position: absolute;
+    inset: 10px;
+    z-index: 35;
+    border-radius: var(--radius-md);
+    border: 2px dashed var(--brand);
+    background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+    backdrop-filter: blur(8px);
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+  }
+  .ms-chat-dropzone-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 20px 28px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    border: 1px solid var(--brand-border);
+    box-shadow: var(--shadow-md);
+    text-align: center;
+  }
+  .ms-msg-bubble {
+    padding: 15px 18px;
+    border-radius: 18px 18px 18px 6px;
+    background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--card-sheen), var(--shadow-xs);
+    max-width: 100%;
+  }
+  .ms-msg-row.is-user .ms-msg-bubble {
+    border-radius: 18px 18px 6px 18px;
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-hover) 100%);
+    color: var(--ink-on-brand);
+    border-color: transparent;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), var(--shadow-brand);
+    max-width: min(640px, 92%);
+  }
+  .ms-msg-row.is-user .ms-msg-bubble .ms-md {
+    color: var(--ink-on-brand);
+  }
+
+  /* Flagship Floating Frosted Glass Chat Composer */
+  .ms-chat-composer {
+    padding: 8px clamp(12px, 3vw, 32px) 18px;
+    background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg-canvas) 82%, transparent) 28%, var(--bg-canvas) 100%);
+    border-top: none;
+  }
+  .ms-chat-composer-shell {
+    max-width: 840px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 12px 14px 10px;
+    border-radius: 22px;
+    background: var(--bg-glass);
+    backdrop-filter: blur(22px) saturate(1.5);
+    -webkit-backdrop-filter: blur(22px) saturate(1.5);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--card-sheen), var(--shadow-float);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  }
+  .ms-chat-composer-shell:focus-within {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px var(--brand-soft), var(--shadow-float);
+  }
+  .ms-chat-composer-input {
+    width: 100%;
+    min-block-size: 56px;
+    max-block-size: 200px;
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--ink-primary);
+    font-size: 0.95rem;
+    line-height: 1.6;
+    resize: none;
+  }
+  .ms-chat-composer-input:focus {
+    outline: none;
+  }
+  .ms-chat-composer-input::placeholder {
+    color: var(--ink-muted);
+  }
+  .ms-chat-composer-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  /* Flagship Empty-Chat Welcome Stage */
+  .ms-chat-hero {
+    margin: auto;
+    width: min(740px, 100%);
+    padding: 18px 8px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    text-align: center;
+  }
+  .ms-chat-hero-title {
+    margin: 0;
+    font-size: clamp(1.32rem, 2vw, 1.65rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--ink-primary);
+  }
+  .ms-chat-hero-sub {
+    margin: -10px 0 0;
+    max-width: 520px;
+    font-size: 0.88rem;
+    color: var(--ink-muted);
+    line-height: 1.55;
+  }
+  .ms-chat-starter-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    text-align: left;
+  }
+  @media (max-width: 720px) {
+    .ms-chat-starter-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .ms-chat-starter-card {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--card-sheen), var(--shadow-xs);
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    text-align: left;
+    transition: border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  }
+  .ms-chat-starter-card:hover {
+    border-color: var(--brand-border);
+    box-shadow: var(--card-sheen), var(--shadow-md);
+    transform: translateY(-2px);
+  }
+  .ms-chat-starter-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: var(--brand-soft);
+    color: var(--brand);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .ms-chat-starter-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .ms-chat-starter-body strong {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--ink-primary);
+  }
+  .ms-chat-starter-body span {
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+    line-height: 1.45;
+  }
+
+  /* Live AI Thinking & Streaming Response Card */
+  .ms-live-think-card {
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--brand-soft) 55%, var(--bg-surface)), var(--bg-surface));
+    border: 1px solid var(--brand-border);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ms-live-think-top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .ms-live-think-body {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ms-live-think-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ms-live-think-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--ink-primary);
+  }
+  .ms-live-milestones {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ms-live-milestone {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-hairline);
+  }
+  .ms-live-milestone.is-done {
+    color: var(--brand);
+    background: var(--brand-soft);
+    border-color: var(--brand-border);
+  }
+  .ms-live-milestone.is-active {
+    color: var(--ink-primary);
+    background: var(--bg-surface);
+    border-color: var(--brand);
+  }
+  .ms-live-pulse-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--brand);
+    animation: ms-live-pulse 1.5s ease-in-out infinite;
+  }
+  .ms-live-stream-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .ms-live-stream-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .ms-stream-caret {
+    display: inline-block;
+    width: 7px;
+    height: 15px;
+    margin-inline-start: 3px;
+    vertical-align: -2px;
+    border-radius: 2px;
+    background: var(--brand);
+    animation: ms-caret-blink 1s steps(2, start) infinite;
+  }
+  @keyframes ms-live-pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(0.72); opacity: 0.45; }
+  }
+  @keyframes ms-caret-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.15; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ms-live-pulse-dot,
+    .ms-stream-caret {
+      animation: none !important;
+    }
+  }
+  .ms-artifact-pane {
+    border-inline-start: 1px solid var(--border-hairline);
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ms-artifact-stage {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    background: var(--bg-subtle);
+  }
+  .ms-artifact-stage.is-mobile {
+    padding: 16px 12px;
+  }
+  .ms-artifact-frame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #ffffff;
+    transition: width var(--dur-base) var(--ease-out), border-radius var(--dur-base) var(--ease-out);
+  }
+  .ms-artifact-stage.is-mobile .ms-artifact-frame {
+    width: 390px;
+    max-width: 100%;
+    border-radius: 24px;
+    border: 6px solid var(--ink-primary);
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* Code Studio IDE */
+  .ms-ide-mobile-tabs {
+    display: none;
+  }
+  .ms-ide-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 204px minmax(260px, var(--ide-left, 50fr)) 7px minmax(260px, var(--ide-right, 50fr));
+    overflow: hidden;
+  }
+  .ms-ide-grid.no-files {
+    grid-template-columns: minmax(280px, var(--ide-left, 50fr)) 7px minmax(280px, var(--ide-right, 50fr));
+  }
+  .ms-ide-grid.no-files .ms-ide-files.is-desktop-hidden {
+    display: none;
+  }
+  .ms-ide-grid.is-preview-only {
+    grid-template-columns: 1fr;
+  }
+  .ms-ide-editor-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border-hairline);
+    gap: 8px;
+    min-height: 44px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ms-ide-editor-bar::-webkit-scrollbar { display: none; }
+  .ms-ide-editor-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .ms-ide-editor {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+    container-type: inline-size;
+  }
+  @container (max-width: 640px) {
+    .ms-ide-tool-label {
+      display: none;
+    }
+  }
+  .ms-ide-preview-stage {
+    background-image: radial-gradient(color-mix(in srgb, var(--ink-muted) 22%, transparent) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+  .ms-ide-files {
+    border-inline-end: 1px solid var(--border-hairline);
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(16px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ms-ide-preview {
+    border-inline-start: 1px solid var(--border-hairline);
+    background: var(--bg-aura), var(--bg-subtle);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ms-cm-host {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ms-cm-host .cm-editor {
+    height: 100%;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+  }
+  .ms-cm-host .cm-scroller {
+    overflow: auto;
+  }
+
+  /* Image Atelier */
+  .ms-image-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .ms-image-controls {
+    border-inline-end: 1px solid var(--border-hairline);
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(16px);
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .ms-image-stage {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    min-height: 0;
+    background: var(--bg-aura), var(--bg-canvas);
+  }
+  .ms-stage-canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+    padding: 16px;
+  }
+  .ms-stage-canvas-wrap.bg-darkroom {
+    background: #101413;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    margin: 8px;
+  }
+  .ms-stage-canvas-wrap.bg-checker {
+    background-image: linear-gradient(45deg, var(--bg-subtle) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--bg-subtle) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--bg-subtle) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--bg-subtle) 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  }
+
+  /* Speech Studio */
+  .ms-speech-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    overflow: hidden;
+  }
+  .ms-speech-main {
+    overflow-y: auto;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .ms-speech-aside {
+    border-inline-start: 1px solid var(--border-hairline);
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(16px);
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Workflow Studio (Single unified toolbar, zero 5-bar stack!) */
+  .ms-wf-root {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .ms-wf-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--bg-sidebar-glass);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .ms-wf-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    overflow: hidden;
+  }
+  .ms-wf-body.is-simple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ms-studio-actions-desktop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .ms-studio-actions-mobile,
+  .ms-studio-mobile-subtabs,
+  .ms-chat-sidebar-scrim {
+    display: none;
+  }
+  .ms-ide-viewport-switcher {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .ms-assets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+    gap: 14px;
+  }
+
+  @media (max-width: 960px) {
+    .ms-studio-root {
+      height: calc(100dvh - var(--topbar-h));
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-width: 100%;
+      padding-bottom: 0;
+    }
+    .ms-shell.has-mini-audio .ms-studio-root {
+      height: calc(100dvh - var(--topbar-h) - 62px);
+    }
+    .ms-studio-bar {
+      flex-wrap: nowrap;
+      padding: 6px 10px;
+      gap: 8px;
+      max-width: 100%;
+    }
+    .ms-studio-bar-lead {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .ms-studio-bar > .ms-tabs,
+    .ms-studio-bar-lead > .ms-tabs {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: auto;
+      mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+      padding-inline-end: 18px;
+    }
+    .ms-studio-actions-desktop {
+      display: none;
+    }
+    .ms-studio-actions-mobile {
+      display: inline-flex;
+      flex-shrink: 0;
+    }
+    .ms-studio-body {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .ms-studio-pane {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: clip;
+      display: flex;
+      flex-direction: column;
+    }
+    .ms-studio-pane[hidden] {
+      display: none !important;
+    }
+    .ms-studio-mobile-subtabs {
+      display: flex;
+      gap: 6px;
+      padding: 8px 12px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      flex-shrink: 0;
+    }
+    .ms-chat-grid,
+    .ms-chat-grid.has-artifact {
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+    }
+    .ms-chat-main {
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+    .ms-chat-header {
+      padding: 8px 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ms-chat-header-left {
+      min-width: 0;
+      flex: 1 1 150px;
+    }
+    .ms-chat-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .ms-chat-header-right {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .ms-chat-header-right select {
+      max-width: min(170px, 46vw);
+    }
+    .ms-chat-sidebar-scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 21, 0.42);
+      backdrop-filter: blur(2px);
+      z-index: 59;
+    }
+    .ms-chat-sidebar {
+      position: fixed;
+      inset-block: calc(var(--topbar-h) + var(--safe-top, 0px)) 0;
+      inset-inline-start: 0;
+      width: min(300px, 84vw);
+      z-index: 60;
+      box-shadow: var(--shadow-lg);
+      border-inline-end: 1px solid var(--border-hairline);
+      border-top: none;
+      max-height: none;
+      background: var(--bg-surface);
+    }
+    .ms-artifact-pane {
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      border-inline: none;
+      border-top: none;
+      max-height: none;
+      background: var(--bg-surface);
+      padding-top: var(--safe-top, 0px);
+      padding-bottom: var(--safe-bottom, 0px);
+    }
+    .ms-ide-grid,
+    .ms-ide-grid.no-files {
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+    }
+    .ms-ide-mobile-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 8px 12px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      flex-shrink: 0;
+    }
+    .ms-ide-grid.ms-ide-mobile-preview .ms-ide-files,
+    .ms-ide-grid.ms-ide-mobile-preview .ms-ide-editor,
+    .ms-ide-grid.ms-ide-mobile-code .ms-ide-files,
+    .ms-ide-grid.ms-ide-mobile-code .ms-ide-preview,
+    .ms-ide-grid.ms-ide-mobile-files .ms-ide-editor,
+    .ms-ide-grid.ms-ide-mobile-files .ms-ide-preview {
+      display: none !important;
+    }
+    .ms-ide-grid.ms-ide-mobile-files .ms-ide-files.is-desktop-hidden {
+      display: flex !important;
+    }
+    .ms-ide-files,
+    .ms-ide-editor,
+    .ms-ide-preview {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+      border-inline: none;
+      border-top: none;
+    }
+    .ms-ide-editor-bar {
+      flex-wrap: wrap;
+      overflow-x: visible;
+    }
+    .ms-image-grid {
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+    }
+    .ms-image-grid.ms-image-mobile-controls .ms-image-stage {
+      display: none !important;
+    }
+    .ms-image-grid.ms-image-mobile-stage .ms-image-controls {
+      display: none !important;
+    }
+    .ms-image-controls {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      min-width: 0;
+      max-width: 100%;
+      border-inline-end: none;
+      border-bottom: none;
+      padding-bottom: 24px;
+    }
+    .ms-image-stage {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .ms-stage-canvas-wrap {
+      min-height: 240px;
+      flex: 1;
+    }
+    .ms-speech-grid {
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+    }
+    .ms-speech-grid.ms-speech-mobile-script .ms-speech-aside {
+      display: none !important;
+    }
+    .ms-speech-grid.ms-speech-mobile-audio .ms-speech-main {
+      display: none !important;
+    }
+    .ms-speech-main,
+    .ms-speech-aside {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      max-height: none;
+      border-inline: none;
+      border-top: none;
+    }
+    .ms-wf-body {
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      min-width: 0;
+      max-width: 100%;
+      width: 100%;
+    }
+    .ms-wf-toolbar,
+    .ms-canvas-toolbar {
+      flex-wrap: wrap !important;
+      overflow-x: visible;
+      padding: 8px 12px;
+      gap: 6px;
+    }
+    .ms-wf-toolbar > div,
+    .ms-canvas-toolbar > div {
+      flex-wrap: wrap !important;
+      flex-shrink: 1;
+      min-width: 0;
+    }
+    .ms-ide-viewport-switcher {
+      display: none;
+    }
+    .ms-canvas-inspector {
+      position: fixed !important;
+      inset-inline: 0;
+      bottom: 0;
+      max-height: 52dvh;
+      overflow-y: auto;
+      z-index: 45;
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      border-inline: none !important;
+      border-top: 1px solid var(--border-strong);
+      box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.16);
+      padding-bottom: calc(16px + var(--safe-bottom, 0px));
+    }
+    .ms-shell.has-mini-audio .ms-canvas-inspector {
+      bottom: 60px;
+      max-height: calc(50dvh - 60px);
+      padding-bottom: 14px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .ms-studio-hide-xs {
+      display: none;
+    }
+    .ms-assets-toolbar {
+      flex-direction: column;
+      align-items: stretch !important;
+    }
+    .ms-assets-toolbar > div:last-child {
+      flex: 0 0 auto !important;
+      width: 100% !important;
+    }
+  }
+
+  /* ======================== Wave 8: Canvas Dark-Mode Semantic Tone Tokens ======================== */
+  :root[data-theme='dark'] {
+    --canvas-tone-porcelain-bg: #17201d;
+    --canvas-tone-porcelain-border: rgba(231, 241, 237, 0.14);
+    --canvas-tone-porcelain-ink: #e7f1ed;
+    --canvas-tone-celadon-bg: #122923;
+    --canvas-tone-celadon-border: rgba(57, 190, 153, 0.34);
+    --canvas-tone-celadon-ink: #c9f2e5;
+    --canvas-tone-amber-bg: #292014;
+    --canvas-tone-amber-border: rgba(214, 178, 103, 0.34);
+    --canvas-tone-amber-ink: #f5dfad;
+    --canvas-tone-rose-bg: #2a1820;
+    --canvas-tone-rose-border: rgba(244, 114, 150, 0.34);
+    --canvas-tone-rose-ink: #f9d0dc;
+    --canvas-tone-obsidian-bg: #0c1210;
+    --canvas-tone-obsidian-border: rgba(57, 190, 153, 0.42);
+    --canvas-tone-obsidian-ink: #eef4f2;
+  }
+}

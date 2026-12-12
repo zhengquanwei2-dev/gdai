@@ -1,0 +1,446 @@
+.gd-produce {
+  --pr-paper: #f3f5ef;
+  --pr-card: #fffefa;
+  --pr-ink: #152f28;
+  --pr-muted: #546b62;
+  --pr-border: #d8dfd7;
+  --pr-green: #155743;
+  --pr-tint: #e1efe6;
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--pr-ink);
+  background: var(--pr-paper);
+  font:
+    15px/1.55 'PingFang SC',
+    'Microsoft YaHei',
+    system-ui,
+    sans-serif;
+  accent-color: var(--pr-green);
+  color-scheme: light;
+}
+[data-theme='dark'] .gd-produce {
+  --pr-paper: #12231f;
+  --pr-card: #1a302a;
+  --pr-ink: #f1f7ed;
+  --pr-muted: #b3c6bb;
+  --pr-border: #38574d;
+  --pr-green: #18684e;
+  --pr-tint: #335749;
+  color-scheme: dark;
+}
+.gd-produce * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.gd-produce :is(h1, h2, p) {
+  margin: 0;
+  letter-spacing: normal;
+  color: inherit;
+}
+.gd-produce h1 {
+  font-size: clamp(26px, 3.2vw, 42px);
+  letter-spacing: -0.04em;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-bottom: 8px;
+}
+.gd-produce h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.gd-produce p,
+.gd-produce small {
+  color: var(--pr-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.gd-produce small {
+  font-size: 13px;
+}
+.gd-produce :is(button, .pr-upload, .pr-download) {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.35;
+  min-height: 41px;
+  padding: 9px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--pr-border);
+  border-radius: 10px;
+  cursor: pointer;
+  background: var(--pr-card);
+  color: var(--pr-ink);
+  text-decoration: none;
+  white-space: normal;
+}
+.gd-produce button:hover:not(:disabled),
+.gd-produce .pr-upload:hover,
+.gd-produce button[aria-pressed='true'] {
+  background: var(--pr-tint);
+  border-color: var(--pr-muted);
+}
+.gd-produce :is(button.primary, .pr-download) {
+  background: var(--pr-green);
+  color: white;
+  border-color: transparent;
+  font-weight: 650;
+}
+.gd-produce .primary:hover:not(:disabled),
+.gd-produce .pr-download:hover {
+  background: #0a4130;
+  color: white;
+}
+.gd-produce button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.gd-produce :focus-visible,
+.gd-produce .pr-upload:focus-within {
+  outline: 3px solid #62a68c;
+  outline-offset: 2px;
+}
+.pr-nav {
+  padding: 12px max(4%, calc((100% - 1260px) / 2));
+  background: var(--pr-card);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--pr-border);
+}
+.gd-produce .pr-nav button {
+  background: transparent;
+  border: 0;
+}
+.pr-nav b {
+  font-size: 16px;
+  font-weight: 700;
+}
+.pr-wrap {
+  width: min(92%, 1260px);
+  margin: 0 auto;
+  padding: 40px 0 80px;
+}
+.pr-title,
+.pr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pr-title {
+  margin-bottom: 26px;
+}
+.pr-title > select {
+  max-width: 270px;
+}
+.pr-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 22px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  align-items: start;
+}
+.pr-column {
+  display: grid;
+  gap: 20px;
+}
+.pr-column > section {
+  display: grid;
+  gap: 17px;
+  padding: clamp(18px, 2.4vw, 32px);
+  border: 1px solid var(--pr-border);
+  background: var(--pr-card);
+  border-radius: 20px;
+  box-shadow: 0 6px 15px #12362503;
+}
+.pr-note {
+  position: sticky;
+  top: 10px;
+  z-index: 3;
+  padding: 12px 18px;
+  background: var(--pr-tint);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px #102d2212;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.pr-note.bad,
+.gd-produce .pr-warning {
+  background: #ffede4;
+  color: #93341b;
+  padding: 12px;
+  border-radius: 10px;
+}
+.pr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.pr-pair,
+.pr-roles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.pr-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gd-produce .pr-options button {
+  font-size: 13px;
+  min-height: 37px;
+  padding: 7px 11px;
+}
+.gd-produce
+  :is(
+    input:not([type='checkbox']):not([type='range']):not([type='color']):not([type='file']),
+    textarea,
+    select
+  ) {
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.55;
+  padding: 10px 12px;
+  border: 1px solid var(--pr-border);
+  border-radius: 10px;
+  color: var(--pr-ink);
+  background: var(--pr-card);
+  width: 100%;
+  resize: vertical;
+  min-height: 43px;
+}
+.gd-produce input::placeholder,
+.gd-produce textarea::placeholder {
+  color: var(--pr-muted);
+  opacity: 0.86;
+}
+.gd-produce details {
+  border-top: 1px solid var(--pr-border);
+  padding-top: 13px;
+}
+.gd-produce details > * + * {
+  margin-top: 13px;
+}
+.gd-produce summary {
+  cursor: pointer;
+  font-weight: 650;
+  list-style: revert;
+  padding: 5px 0;
+}
+.pr-upload {
+  position: relative;
+  overflow: hidden;
+}
+.pr-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.pr-color {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.pr-color input {
+  height: 34px;
+  width: 44px;
+  padding: 1px;
+  background: none;
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px solid var(--pr-border);
+}
+.pr-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background-color: var(--pr-paper);
+  border: 1px solid var(--pr-border);
+  border-radius: 13px;
+  min-height: 300px;
+  overflow: hidden;
+}
+.pr-art canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 510px;
+  box-shadow: 0 6px 20px #23382e20;
+  object-fit: contain;
+}
+.pr-art iframe {
+  width: 100%;
+  min-height: 510px;
+  background: white;
+  border: 0;
+  border-radius: 8px;
+}
+.pr-roles {
+  gap: 8px;
+}
+.pr-roles button {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pr-confirm,
+.pr-job {
+  display: grid;
+  gap: 12px;
+  background: var(--pr-paper);
+  border-radius: 12px;
+  padding: 15px;
+  overflow-wrap: anywhere;
+}
+.pr-job img,
+.pr-job audio {
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+}
+.pr-result {
+  max-height: 240px;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.pr-delivery-preview :is(iframe, img, audio) {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  max-height: 420px;
+  object-fit: contain;
+  border: 0;
+  border-radius: 8px;
+}
+.pr-delivery-preview iframe {
+  height: 420px;
+}
+.pr-delivery-preview p {
+  white-space: pre-wrap;
+}
+.pr-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto 28px;
+  align-items: center;
+  gap: 9px;
+}
+.pr-item label,
+.pr-item a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: inherit;
+  cursor: pointer;
+}
+.pr-item a {
+  justify-content: center;
+  height: 36px;
+}
+.pr-item input {
+  width: 16px;
+  height: 16px;
+}
+.gd-produce .pr-item button {
+  font-size: 13px;
+  padding: 6px 9px;
+  min-height: 34px;
+}
+@media (max-width: 900px) {
+  .pr-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pr-column {
+    display: contents;
+  }
+  .pr-column:first-child > section:first-child {
+    grid-row: 1;
+  }
+  .pr-preview {
+    grid-row: 2;
+  }
+  .pr-column:last-child > section:nth-child(2) {
+    grid-row: 3;
+  }
+  .pr-wrap {
+    max-width: 674px;
+    padding-top: 26px;
+  }
+  .pr-nav {
+    padding-inline: 3%;
+  }
+  .pr-art canvas {
+    max-height: 420px;
+  }
+}
+@media (max-width: 520px) {
+  .gd-produce .pr-nav button {
+    padding: 7px;
+  }
+  .pr-nav b {
+    font-size: 14px;
+  }
+  .pr-title {
+    margin-bottom: 18px;
+  }
+  .pr-title > select {
+    max-width: none;
+  }
+  .pr-pair {
+    gap: 11px;
+  }
+  .pr-layout {
+    gap: 14px;
+  }
+  .pr-column > section {
+    border-radius: 15px;
+    padding: 16px;
+    gap: 14px;
+  }
+  .gd-produce .pr-row button {
+    padding-inline: 10px;
+  }
+  .pr-art {
+    padding: 12px;
+    min-height: 210px;
+  }
+  .pr-item {
+    grid-template-columns: 1fr auto 28px;
+    font-size: 13px;
+  }
+  .pr-item small {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .pr-item {
+    row-gap: 0;
+  }
+  .gd-produce .pr-roles button {
+    font-size: 13px;
+    padding: 10px;
+  }
+  .gd-produce input,
+  .gd-produce textarea {
+    font-size: 16px !important;
+  }
+  .pr-options {
+    gap: 5px;
+  }
+  .gd-produce .pr-options button {
+    padding-inline: 9px;
+  }
+}

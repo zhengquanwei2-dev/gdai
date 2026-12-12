@@ -1,0 +1,209 @@
+[
+  {
+    "name": "@simple-git/argv-parser",
+    "version": "1.1.1",
+    "registryUrl": "https://registry.npmjs.org/%40simple-git%2Fargv-parser/1.1.1",
+    "repository": "steveukx/git-js",
+    "commit": "0e485f7706f61e7b1f8dba7b0d82448d23bc4b53",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/steveukx/git-js/0e485f7706f61e7b1f8dba7b0d82448d23bc4b53/LICENSE",
+    "file": "simple-git__argv-parser-1.1.1.txt",
+    "sha256": "3a31277abe4e0a30eb17dad52addace2fd73580fd9d79d40590e69785fdf71d5"
+  },
+  {
+    "name": "@streamparser/json",
+    "version": "0.0.21",
+    "registryUrl": "https://registry.npmjs.org/%40streamparser%2Fjson/0.0.21",
+    "repository": "juanjoDiaz/streamparser-json",
+    "commit": "d99b9c7f61032e49d1cddabe14f372cf91e23bd1",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/juanjoDiaz/streamparser-json/d99b9c7f61032e49d1cddabe14f372cf91e23bd1/LICENSE",
+    "file": "streamparser__json-0.0.21.txt",
+    "sha256": "b0022ea53a62be6b1f54f89f80d9271e395df2d12a63b4f8f0bf1a916a4e8094"
+  },
+  {
+    "name": "simple-git",
+    "version": "3.36.0",
+    "registryUrl": "https://registry.npmjs.org/simple-git/3.36.0",
+    "repository": "steveukx/git-js",
+    "commit": "01bb7ceae698831e9abd9310f7d61484970ab53c",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/steveukx/git-js/01bb7ceae698831e9abd9310f7d61484970ab53c/LICENSE",
+    "file": "simple-git-3.36.0.txt",
+    "sha256": "3a31277abe4e0a30eb17dad52addace2fd73580fd9d79d40590e69785fdf71d5"
+  },
+  {
+    "name": "@esbuild/win32-x64",
+    "version": "0.28.2",
+    "registryUrl": "https://registry.npmjs.org/%40esbuild%2Fwin32-x64/0.28.2",
+    "repository": "evanw/esbuild",
+    "commit": "609683d892977362a0f99026cb74b96263d728a9",
+    "sourcePath": "LICENSE.md",
+    "sourceUrl": "https://raw.githubusercontent.com/evanw/esbuild/609683d892977362a0f99026cb74b96263d728a9/LICENSE.md",
+    "file": "esbuild__win32-x64-0.28.2.txt",
+    "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681"
+  },
+  {
+    "name": "@napi-rs/canvas-win32-x64-msvc",
+    "version": "1.2.1",
+    "registryUrl": "https://registry.npmjs.org/%40napi-rs%2Fcanvas-win32-x64-msvc/1.2.1",
+    "repository": "Brooooooklyn/canvas",
+    "commit": "040880ce4d72e7353319657d816536878fd478f8",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/Brooooooklyn/canvas/040880ce4d72e7353319657d816536878fd478f8/LICENSE",
+    "file": "napi-rs__canvas-win32-x64-msvc-1.2.1.txt",
+    "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce"
+  },
+  {
+    "name": "@rolldown/binding-win32-x64-msvc",
+    "version": "1.3.4",
+    "registryUrl": "https://registry.npmjs.org/%40rolldown%2Fbinding-win32-x64-msvc/1.3.4",
+    "repository": "rolldown/rolldown",
+    "commit": "7b6091df36258c6c908243ec15549872275e4413",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/rolldown/rolldown/7b6091df36258c6c908243ec15549872275e4413/LICENSE",
+    "file": "rolldown__binding-win32-x64-msvc-1.3.4.txt",
+    "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
+  },
+  {
+    "name": "react-compiler-runtime",
+    "version": "1.0.0",
+    "registryUrl": "https://registry.npmjs.org/react-compiler-runtime/1.0.0",
+    "repository": "facebook/react",
+    "commit": "5c15c1cd3442f28044217703b5625f98c40042ee",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/facebook/react/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE",
+    "file": "react-compiler-runtime-1.0.0.txt",
+    "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+  },
+  {
+    "name": "@ai-sdk/provider-utils",
+    "version": "5.0.87",
+    "registryUrl": "https://registry.npmjs.org/%40ai-sdk%2Fprovider-utils/5.0.87",
+    "repository": "vercel/ai",
+    "commit": "2052b77ab22e6a6f86389752557e260db939d152",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/2052b77ab22e6a6f86389752557e260db939d152/LICENSE",
+    "file": "ai-sdk__provider-utils-5.0.87.txt",
+    "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529"
+  },
+  {
+    "name": "@ai-sdk/provider-utils",
+    "version": "4.0.69",
+    "registryUrl": "https://registry.npmjs.org/%40ai-sdk%2Fprovider-utils/4.0.69",
+    "repository": "vercel/ai",
+    "commit": "213cc8dad3d0492d2340f64783d3ad0a09a978ce",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/vercel/ai/213cc8dad3d0492d2340f64783d3ad0a09a978ce/LICENSE",
+    "file": "ai-sdk__provider-utils-4.0.69.txt",
+    "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529"
+  },
+  {
+    "name": "is-node-process",
+    "version": "1.2.0",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": null,
+    "packageContributors": null,
+    "packageRepository": {
+      "type": "git",
+      "url": "https://github.com/mswjs/is-node-process"
+    },
+    "file": "is-node-process-1.2.0.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "librechat-data-provider",
+    "version": "0.8.531",
+    "declaredLicense": "ISC",
+    "sourceFile": "integrations/librechat/LICENSE",
+    "note": "Same LibreChat repository shared MIT license, retained by the existing integration. The npm archive omits its own copy; this is not an exact npm gitHead claim.",
+    "file": "librechat-data-provider-0.8.531.txt",
+    "sha256": "1ce5c9d51e5ab764b44142cd44d1e687f5bfe32f807c7221c14d061007309b97"
+  },
+  {
+    "name": "node-ensure",
+    "version": "0.0.0",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": "Carl A. Bauer",
+    "packageContributors": null,
+    "packageRepository": {
+      "type": "git",
+      "url": "https://github.com/bauerca/node-ensure.git"
+    },
+    "file": "node-ensure-0.0.0.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "react-remove-scroll-bar",
+    "version": "2.3.8",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": "Anton Korzunov <thekashey@gmail.com>",
+    "packageContributors": null,
+    "packageRepository": "https://github.com/theKashey/react-remove-scroll-bar",
+    "file": "react-remove-scroll-bar-2.3.8.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "use-composed-ref",
+    "version": "1.4.0",
+    "declaredLicense": "MIT",
+    "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+    "note": "The installed package declares MIT but the checked release contains no complete license/holder notice. This is the complete canonical SPDX MIT text, not an invented upstream notice; placeholders are retained. See package metadata below.",
+    "upstreamNoticeMissing": true,
+    "packageAuthor": null,
+    "packageContributors": null,
+    "packageRepository": {
+      "type": "git",
+      "url": "git+https://github.com/Andarist/use-composed-ref.git"
+    },
+    "file": "use-composed-ref-1.4.0.txt",
+    "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+  },
+  {
+    "name": "@aws-sdk/credential-provider-http",
+    "version": "3.972.89",
+    "declaredLicense": "Apache-2.0",
+    "sourceFile": "integrations/coding-runtime/node_modules/@aws-sdk/core/LICENSE",
+    "note": "Shared AWS SDK repository Apache-2.0 terms from an installed sibling package. Package SPDX declaration independently states Apache-2.0; not an exact npm gitHead claim.",
+    "file": "aws-sdk__credential-provider-http-3.972.89.txt",
+    "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d"
+  },
+  {
+    "name": "@aws-sdk/credential-provider-login",
+    "version": "3.972.94",
+    "declaredLicense": "Apache-2.0",
+    "sourceFile": "integrations/coding-runtime/node_modules/@aws-sdk/core/LICENSE",
+    "note": "Shared AWS SDK repository Apache-2.0 terms from an installed sibling package. Package SPDX declaration independently states Apache-2.0; not an exact npm gitHead claim.",
+    "file": "aws-sdk__credential-provider-login-3.972.94.txt",
+    "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d"
+  },
+  {
+    "name": "@aws-sdk/nested-clients",
+    "version": "3.998.5",
+    "declaredLicense": "Apache-2.0",
+    "sourceFile": "integrations/coding-runtime/node_modules/@aws-sdk/core/LICENSE",
+    "note": "Shared AWS SDK repository Apache-2.0 terms from an installed sibling package. Package SPDX declaration independently states Apache-2.0; not an exact npm gitHead claim.",
+    "file": "aws-sdk__nested-clients-3.998.5.txt",
+    "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d"
+  },
+  {
+    "name": "@opencode-ai/sdk",
+    "version": "1.19.6",
+    "declaredLicense": "MIT",
+    "repository": "anomalyco/opencode",
+    "commit": "f4e363c8295fa90a03dddc451882fffe8fbce357",
+    "sourcePath": "LICENSE",
+    "sourceUrl": "https://raw.githubusercontent.com/anomalyco/opencode/f4e363c8295fa90a03dddc451882fffe8fbce357/LICENSE",
+    "file": "opencode-ai__sdk-1.19.6.txt",
+    "sha256": "625f0f619133f89bbbb2abe37369613dfa1885eba1e50d02170deb62bb42cb6b"
+  }
+]

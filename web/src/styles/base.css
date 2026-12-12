@@ -1,0 +1,164 @@
+@layer reset {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+  html {
+    scroll-padding-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 12px);
+    scroll-padding-bottom: calc(var(--mobile-tabbar-h, 58px) + env(safe-area-inset-bottom, 0px) + 16px);
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    min-height: 100dvh;
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+    overflow-wrap: break-word;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p, li {
+    text-wrap: pretty;
+  }
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+  #root {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  img, video, canvas {
+    display: block;
+    max-width: 100%;
+  }
+  svg {
+    display: block;
+  }
+  button, input, select, textarea {
+    font: inherit;
+    color: inherit;
+  }
+  a, button, input, select, textarea, [role="button"], [role="tab"] {
+    touch-action: manipulation;
+  }
+  select option, select optgroup {
+    background-color: var(--bg-surface);
+    color: var(--ink-primary);
+  }
+  button {
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 0;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+@layer base {
+  /* High-contrast accessible focus ring */
+  :where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2.5px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    :where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+      outline: 3px solid Highlight;
+    }
+  }
+
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--ink-primary);
+  }
+
+  /* Scrollbar styling with non-supporting fallback */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 9px;
+      height: 9px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+  }
+
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .skip-link {
+    position: fixed;
+    inset-block-start: 10px;
+    inset-inline-start: 10px;
+    z-index: 9999;
+    padding: 10px 16px;
+    border-radius: var(--radius-sm);
+    background: var(--brand);
+    color: var(--ink-on-brand);
+    font-weight: 600;
+    box-shadow: var(--shadow-md);
+  }
+
+  /* 118% Large-Text Accessibility Ergonomics */
+  :root[data-scale="large"] .ms-tab {
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+  :root[data-scale="large"] .ms-credit-pill {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  /* Clean Document / Ledger Print & Save-as-PDF Stylesheet */
+  @media print {
+    html, body, #root, .ms-shell, .ms-main-wrap, .ms-main-content, .ms-studio-root, .ms-studio-body {
+      height: auto !important;
+      overflow: visible !important;
+      display: block !important;
+      background: #ffffff !important;
+      color: #111111 !important;
+    }
+    .ms-sidebar,
+    .ms-topbar,
+    .ms-studio-bar,
+    .ms-toast-stack,
+    .ms-mini-audio,
+    .ms-mobile-tabbar,
+    .ms-orb-stage,
+    .ms-orb-whisper,
+    .ms-skip-link,
+    .skip-link,
+    orb-avatar {
+      display: none !important;
+    }
+    .ms-card {
+      break-inside: avoid;
+      box-shadow: none !important;
+      border: 1px solid #d4d8d6 !important;
+    }
+  }
+}

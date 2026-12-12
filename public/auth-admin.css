@@ -1,0 +1,574 @@
+/* =========================================================
+   Moshu Studio — Auth Gate & Admin Console (Porcelain × Obsidian)
+   WCAG AA High-Contrast Light & Dark Tokens + Mobile 390px Ready
+   ========================================================= */
+
+.moshu-auth-gate,
+.moshu-admin-overlay,
+.moshu-account-bar,
+.moshu-announce-banner,
+#moshu-chpw-form {
+  --ma-bg: #f6f5f0;
+  --ma-surface: #fffdf9;
+  --ma-subtle: #efede7;
+  --ma-border: #ddd7ca;
+  --ma-ink: #18201e;
+  --ma-muted: #4a5955;
+  --ma-accent: #0c6b58;
+  --ma-accent-bg: rgba(12, 107, 88, 0.12);
+  --ma-accent-border: rgba(12, 107, 88, 0.35);
+  --ma-admin-ink: #78510f;
+  --ma-admin-bg: rgba(182, 138, 68, 0.16);
+  --ma-admin-border: rgba(182, 138, 68, 0.45);
+  --ma-danger: #b42318;
+  --ma-danger-bg: rgba(180, 35, 24, 0.09);
+  --ma-danger-border: rgba(180, 35, 24, 0.32);
+}
+
+[data-theme="dark"] .moshu-auth-gate,
+[data-theme="dark"] .moshu-admin-overlay,
+[data-theme="dark"] .moshu-account-bar,
+[data-theme="dark"] .moshu-announce-banner,
+[data-theme="dark"] #moshu-chpw-form {
+  --ma-bg: #0b0e11;
+  --ma-surface: #141a1f;
+  --ma-subtle: #1c242b;
+  --ma-border: #2a3633;
+  --ma-ink: #f2f5f3;
+  --ma-muted: #a8bab4;
+  --ma-accent: #6ce3be;
+  --ma-accent-bg: rgba(47, 212, 168, 0.16);
+  --ma-accent-border: rgba(108, 227, 190, 0.42);
+  --ma-admin-ink: #f3d592;
+  --ma-admin-bg: rgba(223, 192, 123, 0.16);
+  --ma-admin-border: rgba(243, 213, 146, 0.4);
+  --ma-danger: #ff948d;
+  --ma-danger-bg: rgba(255, 107, 99, 0.14);
+  --ma-danger-border: rgba(255, 148, 141, 0.38);
+}
+
+.moshu-muted {
+  color: var(--ma-muted);
+}
+
+.moshu-dialog-body {
+  padding: 20px 22px 22px;
+}
+
+.moshu-auth-gate {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  z-index: 9500 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 18% 15%, rgba(12, 107, 88, 0.14), transparent 46%),
+    radial-gradient(circle at 82% 85%, rgba(182, 138, 68, 0.14), transparent 48%),
+    var(--ma-bg);
+  overflow-y: auto;
+}
+.moshu-auth-gate[hidden] { display: none !important; }
+
+[data-theme="dark"] .moshu-auth-gate {
+  background:
+    radial-gradient(circle at 18% 15%, rgba(47, 212, 168, 0.12), transparent 46%),
+    radial-gradient(circle at 82% 85%, rgba(223, 192, 123, 0.1), transparent 48%),
+    var(--ma-bg);
+}
+
+.moshu-auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--ma-surface);
+  border: 1px solid var(--ma-border);
+  border-radius: 22px;
+  padding: 28px 26px 24px;
+  box-shadow: 0 24px 60px rgba(10, 24, 20, 0.12);
+  color: var(--ma-ink);
+}
+
+[data-theme="dark"] .moshu-auth-card {
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.moshu-auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.moshu-auth-brand img {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+.moshu-auth-brand h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ma-ink);
+}
+.moshu-auth-brand p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--ma-muted);
+}
+
+.moshu-auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ma-subtle);
+  margin-bottom: 18px;
+}
+.moshu-auth-tab {
+  border: 0;
+  background: transparent;
+  color: var(--ma-muted);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.moshu-auth-tab[aria-selected="true"] {
+  background: var(--ma-surface);
+  color: var(--ma-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+[data-theme="dark"] .moshu-auth-tab[aria-selected="true"] {
+  background: #22302d;
+  color: var(--ma-accent);
+}
+.moshu-auth-tab:focus-visible,
+.moshu-admin-tab:focus-visible,
+.moshu-btn-primary:focus-visible,
+.moshu-btn-secondary:focus-visible,
+.moshu-btn-danger:focus-visible,
+.moshu-account-pill:focus-visible,
+.moshu-pw-toggle:focus-visible {
+  outline: 2px solid var(--ma-accent);
+  outline-offset: 2px;
+}
+
+.moshu-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.moshu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.moshu-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ma-muted);
+}
+.moshu-field input,
+.moshu-field select,
+.moshu-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--ma-border);
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-size: 14px;
+  background: var(--ma-bg);
+  color: var(--ma-ink);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.moshu-field input::placeholder,
+.moshu-field textarea::placeholder {
+  color: var(--ma-muted);
+  opacity: 0.78;
+}
+.moshu-field input:focus-visible,
+.moshu-field select:focus-visible,
+.moshu-field textarea:focus-visible,
+.moshu-search-input:focus-visible {
+  border-color: var(--ma-accent);
+  box-shadow: 0 0 0 3px var(--ma-accent-bg);
+}
+
+.moshu-pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.moshu-pw-wrap input {
+  padding-right: 56px;
+}
+.moshu-pw-toggle {
+  position: absolute;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ma-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.moshu-pw-toggle:hover {
+  color: var(--ma-ink);
+  background: var(--ma-subtle);
+}
+
+.moshu-auth-error {
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: var(--ma-danger-bg);
+  color: var(--ma-danger);
+  border: 1px solid var(--ma-danger-border);
+}
+
+.moshu-btn-primary {
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 16px;
+  font-size: 14.5px;
+  font-weight: 600;
+  background: #0c6b58;
+  color: #ffffff;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+.moshu-btn-primary:hover:not(:disabled) { opacity: 0.92; }
+.moshu-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+.moshu-btn-secondary {
+  border: 1px solid var(--ma-border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+  color: var(--ma-ink);
+  cursor: pointer;
+}
+.moshu-btn-secondary:hover {
+  background: var(--ma-subtle);
+}
+.moshu-btn-danger {
+  border: 1px solid var(--ma-danger-border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--ma-danger-bg);
+  color: var(--ma-danger);
+  cursor: pointer;
+}
+
+/* Sidebar account controls */
+.moshu-account-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.moshu-account-pill {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--ma-border);
+  background: var(--ma-surface);
+  color: var(--ma-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.moshu-account-pill.admin-pill {
+  border-color: var(--ma-admin-border);
+  background: var(--ma-admin-bg);
+  color: var(--ma-admin-ink);
+}
+
+/* Global announcement banner */
+.moshu-announce-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 16px;
+  background: var(--ma-admin-bg);
+  border-bottom: 1px solid var(--ma-admin-border);
+  color: var(--ma-admin-ink);
+  font-size: 13px;
+}
+
+/* Admin Console Modal Overlay */
+.moshu-admin-overlay {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  z-index: 9400 !important;
+  background: rgba(9, 14, 16, 0.56);
+  backdrop-filter: blur(6px);
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.moshu-admin-overlay[hidden] { display: none !important; }
+
+.moshu-admin-shell {
+  width: min(1080px, 100%);
+  height: min(86vh, 780px);
+  display: flex;
+  flex-direction: column;
+  background: var(--ma-bg);
+  color: var(--ma-ink);
+  border: 1px solid var(--ma-border);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.35);
+}
+
+.moshu-admin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--ma-surface);
+  border-bottom: 1px solid var(--ma-border);
+}
+.moshu-admin-head h2 {
+  margin: 0;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ma-ink);
+}
+.moshu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.moshu-badge.admin { background: var(--ma-admin-bg); color: var(--ma-admin-ink); }
+.moshu-badge.user { background: var(--ma-accent-bg); color: var(--ma-accent); }
+.moshu-badge.disabled { background: var(--ma-danger-bg); color: var(--ma-danger); }
+
+.moshu-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px;
+  background: var(--ma-surface);
+  border-bottom: 1px solid var(--ma-border);
+}
+.moshu-admin-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ma-muted);
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.moshu-admin-tab:hover {
+  color: var(--ma-ink);
+  background: var(--ma-subtle);
+}
+.moshu-admin-tab[aria-selected="true"] {
+  background: var(--ma-accent-bg);
+  border-color: var(--ma-accent-border);
+  color: var(--ma-accent);
+}
+
+.moshu-admin-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+}
+.moshu-admin-body:focus-visible {
+  outline: 2px solid var(--ma-accent);
+  outline-offset: -2px;
+}
+
+.moshu-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.moshu-kpi-card {
+  background: var(--ma-surface);
+  border: 1px solid var(--ma-border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+.moshu-kpi-card small {
+  display: block;
+  font-size: 12px;
+  color: var(--ma-muted);
+  margin-bottom: 6px;
+}
+.moshu-kpi-card strong {
+  display: block;
+  font-size: 21px;
+  line-height: 1.25;
+  color: var(--ma-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.moshu-kpi-sub {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ma-muted);
+}
+
+.moshu-panel-card {
+  background: var(--ma-surface);
+  border: 1px solid var(--ma-border);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.moshu-panel-card h3 {
+  color: var(--ma-ink);
+}
+
+.moshu-admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.moshu-search-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.moshu-search-input {
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ma-border);
+  background: var(--ma-surface);
+  color: var(--ma-ink);
+  font-size: 13.5px;
+  outline: none;
+}
+.moshu-search-input::placeholder {
+  color: var(--ma-muted);
+}
+
+.moshu-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.moshu-user-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ma-surface);
+  border: 1px solid var(--ma-border);
+}
+.moshu-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.moshu-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.moshu-switch-label {
+  cursor: pointer;
+  display: block;
+}
+.moshu-switch-label strong {
+  color: var(--ma-ink);
+}
+.moshu-switch-desc {
+  font-size: 12px;
+  color: var(--ma-muted);
+  margin-top: 2px;
+}
+.moshu-checkbox {
+  width: 20px;
+  height: 20px;
+  accent-color: #0c6b58;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .moshu-admin-overlay { padding: 0; }
+  .moshu-admin-shell { width: 100%; height: 100dvh; border-radius: 0; border: 0; }
+  .moshu-auth-card { padding: 22px 18px; }
+  .moshu-admin-head { padding: 12px 14px; }
+  .moshu-admin-head h2 { font-size: 16px; }
+  .moshu-admin-tabs { padding: 8px 12px; gap: 6px; }
+  .moshu-admin-tab { padding: 6px 11px; font-size: 12.5px; }
+  .moshu-admin-body { padding: 14px 12px 24px; }
+  .moshu-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .moshu-kpi-card { padding: 11px 12px; }
+  .moshu-kpi-card strong { font-size: 17px; }
+  .moshu-search-bar { width: 100%; }
+  .moshu-search-input { flex: 1; min-width: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moshu-auth-tab,
+  .moshu-admin-tab,
+  .moshu-btn-primary,
+  .moshu-btn-secondary,
+  .moshu-field input,
+  .moshu-field select,
+  .moshu-field textarea {
+    transition: none !important;
+  }
+}

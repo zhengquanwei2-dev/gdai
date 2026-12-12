@@ -1,0 +1,515 @@
+/* ==========================================================================
+   Moshu Studio — Beloved Original Xiaoshu + Hilarious Comedy/Meme Choreography
+   ========================================================================== */
+
+moshu-mascot {
+  display: inline-grid;
+  width: var(--mascot-size, 64px);
+  aspect-ratio: 4 / 3;
+  place-items: center;
+  flex: none;
+  line-height: 0;
+  vertical-align: middle;
+  contain: layout style;
+  cursor: pointer;
+  --gaze-x: 0px;
+  --gaze-y: 0px;
+  --voice-open: 0.18;
+}
+
+moshu-mascot .ms-figure {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 6px 14px rgba(24, 52, 42, 0.12));
+}
+:root[data-theme='dark'] moshu-mascot .ms-figure {
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
+}
+
+/* ---------- Core Rig Origins ---------- */
+moshu-mascot .ms-body {
+  transform-origin: 99px 112px;
+  animation: ms-idle-breathe 3.8s ease-in-out infinite;
+}
+moshu-mascot .ms-head {
+  transform-origin: 99px 106px;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+moshu-mascot .ms-antenna {
+  transform-origin: 111px 43px;
+}
+moshu-mascot .ms-arm-left {
+  transform-origin: 63px 109px;
+  transition: transform 180ms ease;
+}
+moshu-mascot .ms-arm-right {
+  transform-origin: 130px 103px;
+  transition: transform 180ms ease;
+}
+moshu-mascot .ms-foot-left {
+  transform-origin: 73px 124px;
+}
+moshu-mascot .ms-foot-right {
+  transform-origin: 115px 124px;
+}
+moshu-mascot .ms-features {
+  transform: translate3d(var(--gaze-x), var(--gaze-y), 0);
+  transition: transform 110ms ease-out;
+}
+moshu-mascot .ms-eyes-wrap {
+  transform-origin: 100px 76px;
+}
+moshu-mascot .ms-brow {
+  stroke-width: 2.3px;
+}
+
+/* Organic Blinking */
+moshu-mascot .ms-eyes-wrap.is-blinking {
+  animation: ms-blink-once 210ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+moshu-mascot .ms-eyes-wrap.is-double-blinking {
+  animation: ms-blink-double 420ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Visor Sheen */
+moshu-mascot .ms-visor-sheen {
+  animation: ms-sheen 7.5s ease-in-out infinite;
+}
+
+/* Voice Reactive Mouth */
+moshu-mascot .ms-voice-mouth {
+  transform-origin: 105px 91px;
+  transform: scale(0);
+  opacity: 0;
+  transition: transform 90ms ease-out, opacity 120ms ease;
+}
+moshu-mascot[data-audio='playing'] .ms-mouth { opacity: 0; }
+moshu-mascot[data-audio='playing'] .ms-voice-mouth {
+  opacity: 0.95;
+  transform: scale(calc(0.55 + var(--voice-open) * 0.95), calc(0.28 + var(--voice-open) * 1.15));
+}
+
+/* ---------- Sunglasses (.ms-shades) ---------- */
+moshu-mascot .ms-shades {
+  transform: translateY(-28px) rotate(-6deg);
+  opacity: 0;
+  transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 220ms ease;
+}
+moshu-mascot[data-skit='smug'] .ms-shades,
+moshu-mascot[data-scene='coding'] .ms-shades {
+  transform: translateY(0px) rotate(0deg);
+  opacity: 1;
+}
+
+/* ---------- Core Task States ---------- */
+moshu-mascot[data-state='typing'] .ms-head {
+  transform: translate(0, 2px) rotate(4deg) scale(1.03);
+}
+moshu-mascot[data-state='waiting'] .ms-head,
+moshu-mascot[data-scene='thinking'] .ms-head {
+  animation: ms-think-sway 2.2s ease-in-out infinite;
+}
+moshu-mascot[data-state='working'] .ms-arm-left,
+moshu-mascot[data-scene='coding'] .ms-arm-left {
+  animation: ms-type-left 220ms ease-in-out infinite alternate;
+}
+moshu-mascot[data-state='working'] .ms-arm-right,
+moshu-mascot[data-scene='coding'] .ms-arm-right {
+  animation: ms-type-right 220ms ease-in-out infinite alternate;
+}
+moshu-mascot[data-scene='painting'] .ms-arm-right {
+  animation: ms-paint-wave 680ms ease-in-out infinite;
+}
+moshu-mascot[data-state='success'] .ms-head {
+  transform: translate(0, -3px) rotate(-3deg);
+}
+moshu-mascot[data-state='success'] .ms-arm-right {
+  transform: rotate(-32deg);
+}
+moshu-mascot[data-state='success'] .ms-arm-left {
+  transform: rotate(28deg);
+}
+moshu-mascot[data-state='review'] .ms-head {
+  transform: rotate(-8deg);
+}
+moshu-mascot[data-state='review'] .ms-sweat,
+moshu-mascot[data-state='failure'] .ms-sweat {
+  opacity: 0.92;
+  animation: ms-sweat-drop 1.4s ease-in-out infinite;
+}
+moshu-mascot[data-state='failure'] .ms-head {
+  transform: translate(-2px, 4px) rotate(9deg);
+}
+
+/* ---------- 抽象搞笑连招 & 摸鱼剧场 (Comedy Skits) ---------- */
+/* 1. Happy / Petting */
+moshu-mascot[data-skit='happy'] .ms-cheeks,
+moshu-mascot[data-petting='true'] .ms-cheeks,
+moshu-mascot[data-state='success'] .ms-cheeks {
+  opacity: 0.78;
+}
+moshu-mascot[data-skit='happy'] .ms-body,
+moshu-mascot[data-petting='true'] .ms-body {
+  animation: ms-happy-bounce 520ms cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+moshu-mascot[data-skit='happy'] .ms-arm-left,
+moshu-mascot[data-petting='true'] .ms-arm-left { transform: rotate(36deg); }
+moshu-mascot[data-skit='happy'] .ms-arm-right,
+moshu-mascot[data-petting='true'] .ms-arm-right { transform: rotate(-36deg); }
+
+/* 2. Shy (害羞捂脸扭捏) */
+moshu-mascot[data-skit='shy'] .ms-cheeks { opacity: 0.95; }
+moshu-mascot[data-skit='shy'] .ms-head { animation: ms-shy-wiggle 480ms ease-in-out infinite; }
+moshu-mascot[data-skit='shy'] .ms-arm-left { transform: rotate(52deg) translate(4px, -6px); }
+moshu-mascot[data-skit='shy'] .ms-arm-right { transform: rotate(-52deg) translate(-4px, -6px); }
+
+/* 3. Smug (墨镜歪嘴战神) */
+moshu-mascot[data-skit='smug'] .ms-head { transform: rotate(-7deg) translateY(-2px); }
+moshu-mascot[data-skit='smug'] .ms-arm-right { transform: rotate(-28deg); }
+
+/* 4. Dizzy (360° 炫技转晕) */
+moshu-mascot[data-skit='dizzy'] .ms-body {
+  animation: ms-spin-dizzy 2.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 5. Soul Out (灵魂出窍当场躺平) */
+moshu-mascot[data-skit='soulout'] .ms-body {
+  animation: ms-flop-out 2.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+moshu-mascot[data-skit='soulout'] .ms-arm-left { transform: rotate(-22deg); }
+moshu-mascot[data-skit='soulout'] .ms-arm-right { transform: rotate(22deg); }
+
+/* 6. Hustle (疯狂打工人狂敲空气键盘) */
+moshu-mascot[data-skit='hustle'] .ms-body { animation: ms-hustle-vibe 140ms linear infinite; }
+moshu-mascot[data-skit='hustle'] .ms-arm-left { animation: ms-type-left 110ms ease-in-out infinite alternate; }
+moshu-mascot[data-skit='hustle'] .ms-arm-right { animation: ms-type-right 110ms ease-in-out infinite alternate; }
+
+/* 7. Sleepy (摸鱼打盹点头) */
+moshu-mascot[data-skit='sleepy'] .ms-head { animation: ms-nod-off 2.6s ease-in-out infinite; }
+
+/* 8. Derp (斗鸡眼搞笑摇摆) */
+moshu-mascot[data-skit='derp'] .ms-head { animation: ms-derp-wobble 900ms ease-in-out infinite; }
+
+/* 9. Deadpan (死鱼眼凝视) */
+moshu-mascot[data-skit='deadpan'] .ms-body { animation: none; transform: scale(1.06); }
+
+/* 10. Sparkle (星星眼激动) */
+moshu-mascot[data-skit='sparkle'] .ms-body { animation: ms-happy-bounce 560ms ease-in-out infinite; }
+moshu-mascot[data-skit='sparkle'] .ms-arm-left { transform: rotate(34deg); }
+moshu-mascot[data-skit='sparkle'] .ms-arm-right { transform: rotate(-34deg); }
+
+/* 11. Yawn (打大哈欠伸懒腰) */
+moshu-mascot[data-skit='yawn'] .ms-body { animation: ms-yawn-stretch 2.4s ease-in-out both; }
+moshu-mascot[data-skit='yawn'] .ms-arm-left { transform: rotate(62deg) translateY(-4px); }
+moshu-mascot[data-skit='yawn'] .ms-arm-right { transform: rotate(-62deg) translateY(-4px); }
+
+/* 12. Vibe (脑内放歌摇摆蹦迪) */
+moshu-mascot[data-skit='vibe'] .ms-body { animation: ms-vibe-dance 520ms ease-in-out infinite; }
+moshu-mascot[data-skit='vibe'] .ms-arm-left { animation: ms-type-left 260ms ease-in-out infinite alternate; }
+moshu-mascot[data-skit='vibe'] .ms-arm-right { animation: ms-type-right 260ms ease-in-out infinite alternate; }
+
+/* 13. Peek (鬼鬼祟祟左右偷瞄) */
+moshu-mascot[data-skit='peek'] .ms-head { animation: ms-peek-around 2.2s ease-in-out infinite; }
+
+/* 14. Drool (流口水发呆) */
+moshu-mascot[data-skit='drool'] .ms-head { transform: rotate(8deg) translateY(3px); }
+moshu-mascot[data-skit='drool'] .ms-cheeks { opacity: 0.65; }
+
+/* 15. Wink (得意抛媚眼) */
+moshu-mascot[data-skit='wink'] .ms-head { transform: rotate(-6deg) translateY(-2px); }
+moshu-mascot[data-skit='wink'] .ms-cheeks { opacity: 0.7; }
+moshu-mascot[data-skit='wink'] .ms-arm-right { transform: rotate(-34deg); }
+
+/* 16. Shock (突然吓一跳) */
+moshu-mascot[data-skit='shock'] .ms-body { animation: ms-shock-jump 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+moshu-mascot[data-skit='shock'] .ms-sweat { opacity: 0.9; }
+
+/* 17. Squint (强光刺眼眯眼) */
+moshu-mascot[data-skit='squint'] .ms-head { transform: translateY(3px) scale(0.96); }
+moshu-mascot[data-skit='squint'] .ms-arm-right { transform: rotate(-56deg) translate(-6px, -6px); }
+
+/* 18. Hungry (期待投喂文件) */
+moshu-mascot[data-skit='hungry'] .ms-body { animation: ms-happy-bounce 420ms ease-in-out infinite; }
+moshu-mascot[data-skit='hungry'] .ms-arm-left { transform: rotate(48deg); }
+moshu-mascot[data-skit='hungry'] .ms-arm-right { transform: rotate(-48deg); }
+
+/* 19. Moonwalk (丝滑太空步) */
+moshu-mascot[data-skit='moonwalk'] .ms-body { animation: ms-moonwalk 2.6s ease-in-out both; }
+moshu-mascot[data-skit='moonwalk'] .ms-foot-left { animation: ms-step-l 420ms ease-in-out infinite alternate; }
+moshu-mascot[data-skit='moonwalk'] .ms-foot-right { animation: ms-step-r 420ms ease-in-out infinite alternate; }
+moshu-mascot[data-skit='moonwalk'] .ms-shades { transform: translateY(0) rotate(0); opacity: 1; }
+
+/* 20. Backflip (空中转体 360°) */
+moshu-mascot[data-skit='backflip'] .ms-body { animation: ms-backflip 1.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* 21. Headbang (摇滚点头) */
+moshu-mascot[data-skit='headbang'] .ms-head { animation: ms-headbang 360ms ease-in-out infinite; }
+moshu-mascot[data-skit='headbang'] .ms-shades { transform: translateY(0) rotate(0); opacity: 1; }
+moshu-mascot[data-skit='headbang'] .ms-arm-left { animation: ms-type-left 360ms ease-in-out infinite alternate; }
+moshu-mascot[data-skit='headbang'] .ms-arm-right { animation: ms-type-right 360ms ease-in-out infinite alternate; }
+
+/* 22. Sneeze (蓄力打大喷嚏) */
+moshu-mascot[data-skit='sneeze'] .ms-body { animation: ms-sneeze 2.1s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* 23. Flex (叉腰膨胀秀状态) */
+moshu-mascot[data-skit='flex'] .ms-body { animation: ms-flex-puff 2.2s ease-in-out both; }
+moshu-mascot[data-skit='flex'] .ms-arm-left { transform: rotate(42deg) translateY(-4px); }
+moshu-mascot[data-skit='flex'] .ms-arm-right { transform: rotate(-42deg) translateY(-4px); }
+
+/* 24. Tiptoe (踮脚偷看) */
+moshu-mascot[data-skit='tiptoe'] .ms-body { animation: ms-tiptoe-stretch 2.3s ease-in-out both; }
+
+/* 25. Wave (热情挥手) */
+moshu-mascot[data-skit='wave'] .ms-arm-right { animation: ms-wave-hi 380ms ease-in-out infinite; }
+moshu-mascot[data-skit='wave'] .ms-cheeks { opacity: 0.72; }
+
+/* 26. Juggle (颠嫩芽) */
+moshu-mascot[data-skit='juggle'] .ms-body { animation: ms-happy-bounce 380ms ease-in-out infinite; }
+
+/* ---------- Scene & Comedy Props ---------- */
+moshu-mascot .ms-prop {
+  opacity: 0;
+  transform: scale(0.8);
+  transform-origin: 100px 76px;
+  transition: opacity 220ms ease, transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+moshu-mascot[data-scene='thinking'] .ms-prop-thought,
+moshu-mascot[data-scene='thinking'] .ms-prop-steam,
+moshu-mascot[data-state='waiting'] .ms-prop-steam,
+moshu-mascot[data-scene='queued'] .ms-prop-queue,
+moshu-mascot[data-scene='speaking'] .ms-prop-chat,
+moshu-mascot[data-scene='tool'] .ms-prop-tool,
+moshu-mascot[data-scene='coding'] .ms-prop-code,
+moshu-mascot[data-scene='painting'] .ms-prop-paint,
+moshu-mascot[data-scene='wiring'] .ms-prop-wire,
+moshu-mascot[data-scene='review'] .ms-prop-review,
+moshu-mascot[data-scene='failure'] .ms-prop-oops,
+moshu-mascot[data-scene='failure'] .ms-prop-ghost,
+moshu-mascot[data-scene='success'] .ms-prop-win,
+moshu-mascot[data-celebrate='true'] .ms-prop-win,
+moshu-mascot[data-skit='sparkle'] .ms-prop-win,
+moshu-mascot[data-petting='true'] .ms-prop-love,
+moshu-mascot[data-skit='happy'] .ms-prop-love,
+moshu-mascot[data-skit='shy'] .ms-prop-love,
+moshu-mascot[data-skit='soulout'] .ms-prop-ghost,
+moshu-mascot[data-skit='derp'] .ms-prop-ghost,
+moshu-mascot[data-skit='sleepy'] .ms-prop-zzz {
+  opacity: 1;
+  transform: scale(1);
+}
+
+moshu-mascot[data-skit='soulout'] .ms-prop-ghost,
+moshu-mascot[data-skit='derp'] .ms-prop-ghost,
+moshu-mascot[data-scene='failure'] .ms-prop-ghost {
+  animation: ms-ghost-rise 2.2s ease-in-out infinite;
+}
+moshu-mascot[data-skit='sleepy'] .ms-prop-zzz {
+  animation: ms-zzz-float 2.2s ease-in-out infinite;
+}
+moshu-mascot[data-scene='thinking'] .ms-prop-steam,
+moshu-mascot[data-state='waiting'] .ms-prop-steam {
+  animation: ms-steam-puff 1.5s ease-out infinite;
+}
+
+/* Small Scale */
+moshu-mascot[data-scale='small'] .ms-fine,
+moshu-mascot[data-scale='small'] .ms-props {
+  display: none;
+}
+moshu-mascot[data-scale='small'] .ms-eyes { stroke-width: 7.4px; }
+
+/* Persistent Stage */
+.persistent-character[data-mode='home'] .persistent-character-art moshu-mascot {
+  --mascot-size: 124px;
+}
+.persistent-character-art.is-hopping {
+  animation: ms-hop 480ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.persistent-character-copy {
+  background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--gold-border);
+  box-shadow: var(--shadow-xs);
+}
+.persistent-character-copy.is-bumping {
+  animation: ms-copy-bump 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes ms-idle-breathe {
+  0%, 100% { transform: translateY(0px) scaleY(1); }
+  50% { transform: translateY(-2.5px) scaleY(1.015); }
+}
+@keyframes ms-think-sway {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+@keyframes ms-type-left {
+  0% { transform: rotate(-10deg) translateY(0px); }
+  100% { transform: rotate(26deg) translateY(-5px); }
+}
+@keyframes ms-type-right {
+  0% { transform: rotate(24deg) translateY(-5px); }
+  100% { transform: rotate(-12deg) translateY(0px); }
+}
+@keyframes ms-paint-wave {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(-34deg) translateY(-4px); }
+}
+@keyframes ms-happy-bounce {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  45% { transform: translateY(-8px) scale(1.05, 0.96); }
+}
+@keyframes ms-shy-wiggle {
+  0%, 100% { transform: rotate(-6deg) translateY(2px); }
+  50% { transform: rotate(6deg) translateY(2px); }
+}
+@keyframes ms-spin-dizzy {
+  0% { transform: rotate(0deg) scale(1); }
+  36% { transform: rotate(375deg) scale(1.06); }
+  52% { transform: rotate(352deg) scale(0.98); }
+  68% { transform: rotate(368deg); }
+  84% { transform: rotate(356deg); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+@keyframes ms-flop-out {
+  0% { transform: rotate(0deg) translateY(0); }
+  22% { transform: rotate(19deg) translate(6px, 8px); }
+  82% { transform: rotate(17deg) translate(6px, 9px); }
+  100% { transform: rotate(0deg) translateY(0); }
+}
+@keyframes ms-hustle-vibe {
+  0%, 100% { transform: translate(0px, 0px); }
+  25% { transform: translate(-1.8px, -1.2px); }
+  75% { transform: translate(1.8px, 1px); }
+}
+@keyframes ms-nod-off {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  58% { transform: rotate(13deg) translateY(6px); }
+  72% { transform: rotate(-3deg) translateY(-1px); }
+}
+@keyframes ms-derp-wobble {
+  0%, 100% { transform: rotate(-5deg) scale(1.03, 0.97); }
+  50% { transform: rotate(5deg) scale(0.97, 1.03); }
+}
+@keyframes ms-yawn-stretch {
+  0%, 100% { transform: scale(1, 1); }
+  35%, 65% { transform: translateY(-4px) scale(0.95, 1.08); }
+}
+@keyframes ms-vibe-dance {
+  0%, 100% { transform: rotate(-7deg) translateY(0px); }
+  50% { transform: rotate(7deg) translateY(-5px); }
+}
+@keyframes ms-peek-around {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  25% { transform: translateX(-6px) rotate(-6deg); }
+  75% { transform: translateX(6px) rotate(6deg); }
+}
+@keyframes ms-shock-jump {
+  0% { transform: translateY(0) scale(1); }
+  22% { transform: translateY(-13px) scale(0.92, 1.12); }
+  55% { transform: translateY(2px) scale(1.06, 0.94); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes ms-moonwalk {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  30% { transform: translateX(-16px) rotate(-5deg); }
+  70% { transform: translateX(16px) rotate(5deg); }
+}
+@keyframes ms-step-l {
+  0% { transform: translate(0, 0); }
+  100% { transform: translate(-4px, -3px) rotate(-12deg); }
+}
+@keyframes ms-step-r {
+  0% { transform: translate(4px, -3px) rotate(12deg); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes ms-backflip {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  18% { transform: translateY(5px) rotate(-8deg) scale(1.08, 0.9); }
+  52% { transform: translateY(-28px) rotate(190deg) scale(0.96, 1.06); }
+  82% { transform: translateY(-4px) rotate(360deg) scale(1.06, 0.92); }
+  100% { transform: translateY(0) rotate(360deg) scale(1); }
+}
+@keyframes ms-headbang {
+  0%, 100% { transform: rotate(-7deg) translateY(0); }
+  50% { transform: rotate(9deg) translateY(5px); }
+}
+@keyframes ms-sneeze {
+  0% { transform: rotate(0) scale(1); }
+  45% { transform: translateY(-4px) rotate(-13deg) scale(1.04, 1.06); }
+  58% { transform: translateY(6px) rotate(14deg) scale(1.12, 0.86); }
+  75% { transform: translateY(-2px) rotate(-4deg) scale(0.98, 1.02); }
+  100% { transform: rotate(0) scale(1); }
+}
+@keyframes ms-flex-puff {
+  0%, 100% { transform: scale(1); }
+  35%, 70% { transform: translateY(-3px) scale(1.13, 1.08); }
+}
+@keyframes ms-tiptoe-stretch {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  35%, 70% { transform: translateY(-8px) scale(0.94, 1.13); }
+}
+@keyframes ms-wave-hi {
+  0%, 100% { transform: rotate(-28deg); }
+  50% { transform: rotate(-64deg) translateY(-3px); }
+}
+@keyframes ms-ghost-rise {
+  0%, 100% { transform: translateY(4px) scale(0.94); }
+  50% { transform: translateY(-9px) scale(1.05); }
+}
+@keyframes ms-zzz-float {
+  0%, 100% { transform: translate(0, 2px); opacity: 0.7; }
+  50% { transform: translate(4px, -7px); opacity: 1; }
+}
+@keyframes ms-steam-puff {
+  0% { transform: translateY(4px) scaleY(0.85); opacity: 0.4; }
+  50% { transform: translateY(-5px) scaleY(1.08); opacity: 0.9; }
+  100% { transform: translateY(-10px) scaleY(0.95); opacity: 0.2; }
+}
+@keyframes ms-sweat-drop {
+  0%, 100% { transform: translateY(0); opacity: 0.9; }
+  70% { transform: translateY(6px); opacity: 0.45; }
+}
+@keyframes ms-blink-once {
+  0%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(0.12); }
+}
+@keyframes ms-blink-double {
+  0%, 35%, 70%, 100% { transform: scaleY(1); }
+  18%, 54% { transform: scaleY(0.12); }
+}
+@keyframes ms-sheen {
+  0%, 72%, 100% { transform: translateX(-28px); opacity: 0; }
+  84% { opacity: 0.22; }
+  94% { transform: translateX(46px); opacity: 0; }
+}
+@keyframes ms-hop {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-10px) scale(1.07, 0.95); }
+  70% { transform: translateY(2px) scale(0.97, 1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes ms-copy-bump {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+/* ---------- Reduced Motion & Pause ---------- */
+moshu-mascot[data-paused='true'] *,
+html[data-motion='reduced'] moshu-mascot * {
+  animation-play-state: paused !important;
+}
+html[data-motion='reduced'] moshu-mascot * {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  moshu-mascot * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

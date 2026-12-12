@@ -1,0 +1,9 @@
+{
+  "name": "moshu-coding-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Controlled Cline SDK worker for the Moshu unified coding workspace",
+  "engines": { "node": ">=22.13.0" },
+  "dependencies": { "@cline/sdk": "0.2.2" }
+}

@@ -1,0 +1,516 @@
+/* ==========================================================================
+   Moshu Studio — FX & Motion Upgrade (v3)
+   Inspired by Magic UI, Aceternity UI, Linear, Raycast & Framer Motion.
+   ========================================================================== */
+
+@property --fx-beam-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes fx-beam-spin {
+  to { --fx-beam-angle: 360deg; }
+}
+
+@keyframes fx-aurora-drift-a {
+  0%, 100% { transform: translate3d(-4%, -3%, 0) scale(1); }
+  50% { transform: translate3d(5%, 4%, 0) scale(1.09); }
+}
+
+@keyframes fx-aurora-drift-b {
+  0%, 100% { transform: translate3d(4%, 3%, 0) scale(1.04); }
+  50% { transform: translate3d(-5%, -4%, 0) scale(0.95); }
+}
+
+@keyframes fx-hero-shimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes fx-ripple-out {
+  0% { transform: scale(0); opacity: 0.36; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+@keyframes fx-stagger-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+    filter: blur(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes fx-btn-sheen {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  100% { transform: translateX(260%) skewX(-22deg); }
+}
+
+@keyframes fx-bokeh-float {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.45; }
+  50% { transform: translate3d(12px, -16px, 0) scale(1.18); opacity: 0.85; }
+}
+
+/* ---------- 1. Global Route Progress Shimmer Bar & Particle Overlay ---------- */
+#fx-route-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #10b981, #2dd4bf, #38bdf8, #10b981);
+  background-size: 200% 100%;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.55);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+#fx-route-bar.is-active {
+  opacity: 1;
+  transform: scaleX(0.78);
+}
+#fx-route-bar.is-done {
+  transform: scaleX(1);
+  opacity: 0;
+  transition: transform 180ms ease-out, opacity 240ms ease 100ms;
+}
+
+.fx-burst-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 9998;
+}
+
+/* ---------- 2. Scroll-Reactive Frosted Topbar ---------- */
+#topbar {
+  transition: background-color 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+#topbar.is-scrolled {
+  background: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+}
+:root[data-theme='dark'] #topbar.is-scrolled {
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.34);
+}
+
+/* ---------- 3. Living Aurora & Constellation Canvas on Home ---------- */
+.home {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.home > :not(.fx-home-bg) {
+  position: relative;
+  z-index: 1;
+}
+.fx-home-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fx-home-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.fx-aurora {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(72px);
+  pointer-events: none;
+  will-change: transform;
+}
+.fx-aurora-a {
+  width: min(560px, 64vw);
+  height: min(380px, 44vw);
+  top: -8%;
+  left: 14%;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, rgba(45, 212, 191, 0.09) 46%, transparent 74%);
+  animation: fx-aurora-drift-a 16s ease-in-out infinite;
+}
+.fx-aurora-b {
+  width: min(480px, 56vw);
+  height: min(340px, 40vw);
+  bottom: 2%;
+  right: 10%;
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.12) 0%, rgba(16, 185, 129, 0.08) 48%, transparent 74%);
+  animation: fx-aurora-drift-b 19s ease-in-out infinite;
+}
+:root[data-theme='dark'] .fx-aurora-a {
+  background: radial-gradient(circle, rgba(47, 212, 168, 0.14) 0%, rgba(20, 184, 166, 0.06) 46%, transparent 74%);
+}
+:root[data-theme='dark'] .fx-aurora-b {
+  background: radial-gradient(circle, rgba(223, 192, 123, 0.09) 0%, rgba(47, 212, 168, 0.05) 48%, transparent 74%);
+}
+
+/* Home Hero Kinetic Gradient Headline */
+.home h1 {
+  background: linear-gradient(120deg, var(--text-primary) 0%, var(--text-primary) 42%, var(--accent) 62%, #0ea5e9 78%, var(--text-primary) 100%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: fx-hero-shimmer 11s ease-in-out infinite;
+}
+
+/* ---------- 4. Magic UI Orbiting Border Beam on Active Composer ---------- */
+.composer {
+  position: relative;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, border-color 220ms ease;
+}
+.composer::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--fx-beam-angle),
+    transparent 0deg,
+    transparent 255deg,
+    rgba(16, 185, 129, 0.35) 295deg,
+    #10b981 325deg,
+    #38bdf8 348deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms ease;
+  animation: fx-beam-spin 3.8s linear infinite;
+}
+.composer:focus-within::before,
+.composer.is-streaming::before {
+  opacity: 1;
+}
+.composer:focus-within {
+  box-shadow:
+    0 10px 34px rgba(16, 185, 129, 0.1),
+    0 0 0 3px var(--accent-ring);
+}
+:root[data-theme='dark'] .composer:focus-within {
+  box-shadow:
+    0 12px 38px rgba(16, 185, 129, 0.18),
+    0 0 0 3px var(--accent-ring);
+}
+
+/* ---------- 5. Pointer-Tracking Spotlight & 3D Micro-Tilt Cards ---------- */
+.launch-card,
+.library-item,
+.ps-card-group,
+.ps-test,
+.ps-voice-section,
+.ps-setup-progress li,
+.ps-defaults,
+.ps-comfy,
+.ps-appearance,
+.im-card,
+.im-thumb,
+.im-preview-frame,
+.fusion-card,
+.resource-card,
+.tool-card,
+.ss-paragraph,
+.ss-voices {
+  position: relative;
+  --fx-x: 50%;
+  --fx-y: 50%;
+}
+
+.launch-card::after,
+.library-item::after,
+.ps-card-group::after,
+.ps-test::after,
+.ps-voice-section::after,
+.ps-setup-progress li::after,
+.im-thumb::after,
+.fusion-card::after,
+.resource-card::after,
+.tool-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms ease;
+  background: radial-gradient(
+    260px circle at var(--fx-x) var(--fx-y),
+    rgba(16, 185, 129, 0.13),
+    rgba(56, 189, 248, 0.04) 45%,
+    transparent 72%
+  );
+  z-index: 0;
+}
+:root[data-theme='dark'] .launch-card::after,
+:root[data-theme='dark'] .library-item::after,
+:root[data-theme='dark'] .ps-card-group::after,
+:root[data-theme='dark'] .ps-test::after,
+:root[data-theme='dark'] .ps-voice-section::after,
+:root[data-theme='dark'] .ps-setup-progress li::after,
+:root[data-theme='dark'] .im-thumb::after,
+:root[data-theme='dark'] .fusion-card::after,
+:root[data-theme='dark'] .resource-card::after,
+:root[data-theme='dark'] .tool-card::after {
+  background: radial-gradient(
+    280px circle at var(--fx-x) var(--fx-y),
+    rgba(52, 211, 153, 0.17),
+    rgba(56, 189, 248, 0.06) 45%,
+    transparent 74%
+  );
+}
+.launch-card:hover::after,
+.library-item:hover::after,
+.ps-card-group:hover::after,
+.ps-test:hover::after,
+.ps-voice-section:hover::after,
+.ps-setup-progress li:hover::after,
+.im-thumb:hover::after,
+.fusion-card:hover::after,
+.resource-card:hover::after,
+.tool-card:hover::after {
+  opacity: 1;
+}
+
+/* 3D Micro-Tilt */
+.launch-card,
+.im-thumb,
+.ps-setup-progress li,
+.fusion-card,
+.resource-card {
+  transform: perspective(800px) rotateX(var(--fx-rx, 0deg)) rotateY(var(--fx-ry, 0deg));
+  transition:
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 240ms ease,
+    background-color 200ms ease;
+  will-change: transform;
+}
+.fx-tilting {
+  transition:
+    transform 75ms linear,
+    border-color 200ms ease,
+    box-shadow 200ms ease !important;
+}
+.launch-card:hover {
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08), 0 0 0 1px var(--accent-border);
+}
+:root[data-theme='dark'] .launch-card:hover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--accent-border);
+}
+
+/* ---------- 6. Physics Sliding Tab Pill Indicator (layoutId style) ---------- */
+.fx-has-indicator {
+  position: relative;
+  overflow: hidden;
+}
+.fx-tab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 320ms cubic-bezier(0.34, 1.32, 0.64, 1),
+    width 300ms cubic-bezier(0.34, 1.32, 0.64, 1),
+    height 280ms ease,
+    opacity 180ms ease;
+}
+.fx-has-indicator > :not(.fx-tab-indicator) {
+  position: relative;
+  z-index: 1;
+}
+.ps-nav.fx-has-indicator [aria-current='page'],
+.im-mode-switch.fx-has-indicator [aria-pressed='true'],
+.im-modes.fx-has-indicator [aria-pressed='true'],
+.im-stage-tones.fx-has-indicator [aria-pressed='true'],
+.im-filter-pills.fx-has-indicator [aria-pressed='true'],
+.fusion-filter-tabs.fx-has-indicator [aria-pressed='true'],
+.project-view-switch.fx-has-indicator [aria-pressed='true'],
+.preview-devices.fx-has-indicator [aria-pressed='true'],
+.desk-intent-switch.fx-has-indicator [aria-pressed='true'],
+.wf-mode-switch.fx-has-indicator [aria-pressed='true'] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.project-tabs.fx-has-indicator .fx-tab-indicator {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  border-radius: var(--r-sm);
+}
+.project-tabs.fx-has-indicator [aria-current='page'] {
+  background: transparent !important;
+}
+
+/* ---------- 7. Magnetic Micro-Pull, Shimmer CTA & Tactile Click Ripple ---------- */
+.new-chat,
+.send-btn,
+.theme-toggle-btn,
+.im-submit,
+.cmd-trigger {
+  transform: translate3d(var(--fx-mx, 0px), var(--fx-my, 0px), 0);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    box-shadow 220ms ease,
+    border-color 180ms ease;
+}
+
+.button.primary,
+.new-chat,
+.im-submit,
+.send-btn,
+.launch-card,
+.ps-role-chip {
+  overflow: hidden;
+  position: relative;
+}
+
+.button.primary::before,
+.new-chat::before,
+.im-submit:not(:disabled)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: translateX(-140%) skewX(-22deg);
+  pointer-events: none;
+}
+.button.primary:hover:not(:disabled)::before,
+.new-chat:hover::before,
+.im-submit:hover:not(:disabled)::before {
+  animation: fx-btn-sheen 760ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fx-ripple {
+  position: absolute;
+  border-radius: 999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.45) 0%, rgba(16, 185, 129, 0.22) 60%, transparent 72%);
+  transform: scale(0);
+  animation: fx-ripple-out 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: 2;
+}
+
+/* ---------- 8. Staggered Cascade Entrances ---------- */
+.fx-stagger-in {
+  animation: fx-stagger-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--fx-delay, 0ms) both;
+}
+
+/* ---------- 9. Image Studio Specular Gloss & Generating Aura Upgrade ---------- */
+.im-preview-frame {
+  overflow: hidden;
+}
+.im-preview-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.18) 48%, transparent 64%);
+  transform: translateX(-125%);
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  z-index: 2;
+}
+.im-preview-frame:hover::before {
+  transform: translateX(125%);
+}
+.im-generating-stage::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--fx-beam-angle),
+    rgba(12, 107, 88, 0.12),
+    #0c6b58 85deg,
+    #b0823b 175deg,
+    rgba(12, 107, 88, 0.12) 265deg,
+    rgba(12, 107, 88, 0.12) 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: fx-beam-spin 3.2s linear infinite;
+}
+:root[data-theme='dark'] .im-generating-stage::after {
+  background: conic-gradient(
+    from var(--fx-beam-angle),
+    rgba(47, 212, 168, 0.14),
+    #2fd4a8 85deg,
+    #dfc07b 175deg,
+    rgba(47, 212, 168, 0.14) 265deg,
+    rgba(47, 212, 168, 0.14) 360deg
+  );
+}
+.im-gen-aura::before,
+.im-gen-aura::after {
+  content: '';
+  position: absolute;
+  width: 90px;
+  height: 90px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28), transparent 70%);
+  filter: blur(12px);
+  animation: fx-bokeh-float 4.5s ease-in-out infinite;
+}
+.im-gen-aura::before { top: 14%; left: 16%; }
+.im-gen-aura::after { bottom: 16%; right: 18%; animation-delay: -2.1s; background: radial-gradient(circle, rgba(16, 185, 129, 0.3), transparent 70%); }
+
+/* ---------- 10. Reduced Motion & Accessibility Override ---------- */
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+html[data-motion='reduced'] .fx-home-bg,
+html[data-motion='reduced'] .fx-burst-canvas,
+html[data-motion='reduced'] #fx-route-bar,
+html[data-motion='reduced'] .fx-ripple {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-home-bg,
+  .fx-burst-canvas,
+  #fx-route-bar,
+  .fx-ripple {
+    display: none !important;
+  }
+  .composer::before,
+  .im-generating-stage::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

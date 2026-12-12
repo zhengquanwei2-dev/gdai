@@ -1,0 +1,753 @@
+/* ============================================================================
+ * 果冻AI (Jelly AI) · Flagship Motion, Spotlight FX & Micro-Interaction Layer
+ * Strict compositor-only motion (opacity, transform/translate/scale, clip-path)
+ * with opt-in prefers-reduced-motion & explicit data-motion="reduced" parity.
+ * ============================================================================ */
+
+@layer components {
+  /* --- 1. Native View Transitions (Route Cross-Dissolve + Circular Theme Iris) --- */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 240ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html.ms-theme-iris::view-transition-old(root) {
+    animation: none;
+    z-index: 1;
+  }
+
+  html.ms-theme-iris::view-transition-new(root) {
+    z-index: 9999;
+    animation: ms-iris-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes ms-iris-reveal {
+    from {
+      clip-path: circle(0px at var(--iris-x, 50vw) var(--iris-y, 50vh));
+    }
+    to {
+      clip-path: circle(var(--iris-r, 150vmax) at var(--iris-x, 50vw) var(--iris-y, 50vh));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
+    }
+  }
+
+  html[data-motion='reduced']::view-transition-group(*),
+  html[data-motion='reduced']::view-transition-old(*),
+  html[data-motion='reduced']::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  /* --- 2. Pointer-Tracking Porcelain Spotlight Cards --- */
+  .ms-spotlight {
+    position: relative;
+    overflow: hidden;
+    --mx: 50%;
+    --my: 50%;
+    --spot-opacity: 0;
+  }
+
+  .ms-spotlight::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: var(--spot-opacity);
+    background: radial-gradient(
+      420px circle at var(--mx) var(--my),
+      color-mix(in srgb, var(--brand) 11%, transparent) 0%,
+      transparent 72%
+    );
+    transition: opacity 220ms ease;
+    z-index: 0;
+  }
+
+  html[data-theme='dark'] .ms-spotlight::before {
+    background: radial-gradient(
+      420px circle at var(--mx) var(--my),
+      color-mix(in srgb, var(--brand) 18%, transparent) 0%,
+      transparent 72%
+    );
+  }
+
+  .ms-spotlight > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ms-spotlight:hover {
+      --spot-opacity: 1;
+    }
+  }
+
+  /* --- 3. Ambient Porcelain Aurora Hero Stage --- */
+  .ms-hero-stage {
+    position: relative;
+    border-radius: var(--radius-xl);
+    padding: 28px 20px 24px;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .ms-hero-aurora {
+    position: absolute;
+    inset: -35% -15%;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0.72;
+    background:
+      radial-gradient(46% 52% at 22% 28%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 72%),
+      radial-gradient(42% 48% at 78% 24%, rgba(186, 152, 86, 0.12), transparent 70%),
+      radial-gradient(50% 48% at 52% 82%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 74%);
+    filter: blur(28px);
+    transform: translate3d(0, 0, 0);
+  }
+
+  html[data-theme='dark'] .ms-hero-aurora {
+    opacity: 0.85;
+    background:
+      radial-gradient(46% 52% at 22% 28%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 72%),
+      radial-gradient(42% 48% at 78% 24%, rgba(217, 179, 108, 0.14), transparent 70%),
+      radial-gradient(50% 48% at 52% 82%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 74%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduced']) .ms-hero-aurora:not(.is-paused) {
+      animation: ms-aurora-drift 18s ease-in-out infinite alternate;
+    }
+  }
+
+  @keyframes ms-aurora-drift {
+    0% {
+      transform: translate3d(-1.5%, -1%, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(1.5%, 1.2%, 0) scale(1.03);
+    }
+    100% {
+      transform: translate3d(-0.8%, 1.8%, 0) scale(1.01);
+    }
+  }
+
+  /* --- 4. Native @starting-style Entry Animations & Tactile Micro-Interactions --- */
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduced']) .ms-page-enter {
+      opacity: 1;
+      translate: 0 0;
+      transition:
+        opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        translate 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @starting-style {
+      html:not([data-motion='reduced']) .ms-page-enter {
+        opacity: 0;
+        translate: 0 8px;
+      }
+    }
+
+    html:not([data-motion='reduced']) .ms-toast {
+      opacity: 1;
+      translate: 0 0;
+      scale: 1;
+      transition:
+        opacity 220ms ease-out,
+        translate 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        scale 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @starting-style {
+      html:not([data-motion='reduced']) .ms-toast {
+        opacity: 0;
+        translate: 0 12px;
+        scale: 0.96;
+      }
+    }
+
+    html:not([data-motion='reduced']) .ms-btn-primary {
+      position: relative;
+      overflow: hidden;
+    }
+
+    html:not([data-motion='reduced']) .ms-btn-primary::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        110deg,
+        transparent 30%,
+        rgba(255, 255, 255, 0.18) 50%,
+        transparent 70%
+      );
+      transform: translateX(-120%);
+      transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    html:not([data-motion='reduced']) .ms-btn-primary:hover:not(:disabled)::after {
+      transform: translateX(120%);
+    }
+
+    html:not([data-motion='reduced']) .ms-btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+  }
+
+  /* --- 5. CSS Scroll-Driven Reveal & Reading Progress Hairline --- */
+  .ms-scroll-progress {
+    position: sticky;
+    top: 0;
+    height: 2px;
+    width: 100%;
+    background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 55%, #d6b267));
+    transform-origin: left center;
+    transform: scaleX(0);
+    z-index: 25;
+    pointer-events: none;
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports ((animation-timeline: scroll()) and (animation-range: entry)) {
+      html:not([data-motion='reduced']) .ms-scroll-progress {
+        display: block;
+        animation: ms-progress-grow linear both;
+        animation-timeline: scroll(nearest block);
+      }
+
+      @keyframes ms-progress-grow {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+    }
+
+    @supports ((animation-timeline: view()) and (animation-range: entry)) {
+      html:not([data-motion='reduced']) .ms-scroll-reveal {
+        animation: ms-card-rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 28%;
+      }
+
+      @keyframes ms-card-rise {
+        from {
+          opacity: 0.25;
+          transform: translateY(16px) scale(0.985);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+    }
+  }
+
+  /* --- 7. Live Audio Equalizer Bars & Pulse Dot --- */
+  .ms-eq-bars {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2.5px;
+    height: 16px;
+    padding: 0 2px;
+  }
+
+  .ms-eq-bar {
+    width: 3px;
+    border-radius: 999px;
+    background: var(--brand);
+    height: 4px;
+    transform-origin: bottom center;
+    transition: height 180ms ease;
+  }
+
+  .ms-eq-bars.is-playing .ms-eq-bar:nth-child(1) { height: 10px; }
+  .ms-eq-bars.is-playing .ms-eq-bar:nth-child(2) { height: 15px; }
+  .ms-eq-bars.is-playing .ms-eq-bar:nth-child(3) { height: 8px; }
+  .ms-eq-bars.is-playing .ms-eq-bar:nth-child(4) { height: 14px; }
+  .ms-eq-bars.is-playing .ms-eq-bar:nth-child(5) { height: 9px; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduced']) .ms-eq-bars.is-playing .ms-eq-bar {
+      animation: ms-eq-bounce 820ms ease-in-out infinite alternate;
+    }
+    html:not([data-motion='reduced']) .ms-eq-bars.is-playing .ms-eq-bar:nth-child(2) { animation-delay: 140ms; }
+    html:not([data-motion='reduced']) .ms-eq-bars.is-playing .ms-eq-bar:nth-child(3) { animation-delay: 280ms; }
+    html:not([data-motion='reduced']) .ms-eq-bars.is-playing .ms-eq-bar:nth-child(4) { animation-delay: 90ms; }
+    html:not([data-motion='reduced']) .ms-eq-bars.is-playing .ms-eq-bar:nth-child(5) { animation-delay: 220ms; }
+
+    @keyframes ms-eq-bounce {
+      0% { transform: scaleY(0.32); }
+      100% { transform: scaleY(1); }
+    }
+  }
+
+  .ms-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--brand);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduced']) .ms-live-dot {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 48%, transparent);
+      animation: ms-dot-pulse 2.2s ease-out infinite;
+    }
+
+    @keyframes ms-dot-pulse {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 45%, transparent); }
+      70% { box-shadow: 0 0 0 7px transparent; }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+  }
+
+  /* --- 8. Studio Mini Visual Wireframe Previews on Home Cards --- */
+  .ms-studio-mini-viz {
+    height: 62px;
+    border-radius: 10px;
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-subtle);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow: hidden;
+    margin-top: 2px;
+  }
+
+  .ms-mini-code-lines {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .ms-mini-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+
+  .ms-mini-bar.is-accent {
+    background: color-mix(in srgb, var(--brand) 58%, transparent);
+  }
+
+  /* --- 9. A/B Split-Curtain Image Compare Slider --- */
+  .ms-compare-box {
+    position: relative;
+    width: 100%;
+    max-width: 720px;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--border-default);
+    background: var(--bg-subtle);
+    user-select: none;
+    touch-action: none;
+  }
+
+  .ms-compare-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .ms-compare-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #ffffff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 4px 16px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .ms-compare-handle {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    background: rgba(15, 25, 22, 0.86);
+    color: #ffffff;
+    border: 2px solid #ffffff;
+    display: grid;
+    place-items: center;
+    box-shadow: var(--shadow-md);
+    cursor: ew-resize;
+    z-index: 5;
+  }
+
+  .ms-compare-tag {
+    position: absolute;
+    top: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(15, 25, 22, 0.78);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  /* --- 10. Color Swatch Bar & Code Diff Viewer --- */
+  .ms-palette-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ms-swatch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px 4px 5px;
+    border-radius: 999px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+    transition: border-color 140ms ease, transform 140ms ease;
+  }
+
+  .ms-swatch-btn:hover {
+    border-color: var(--brand);
+    transform: translateY(-1px);
+  }
+
+  .ms-swatch-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    flex-shrink: 0;
+  }
+
+  .ms-diff-table {
+    font-family: var(--font-mono);
+    font-size: 0.79rem;
+    line-height: 1.55;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    overflow: auto;
+    max-height: 56vh;
+    background: var(--bg-surface);
+  }
+
+  .ms-diff-line {
+    display: grid;
+    grid-template-columns: 44px 22px minmax(0, 1fr);
+    padding: 1px 10px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .ms-diff-line.is-add {
+    background: color-mix(in srgb, #16a34a 12%, transparent);
+    color: var(--ink-primary);
+  }
+
+  .ms-diff-line.is-del {
+    background: color-mix(in srgb, #dc2626 12%, transparent);
+    color: var(--ink-primary);
+  }
+
+  /* --- 11. Slash Command Popover & Zen Focus Mode --- */
+  .ms-slash-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    max-width: 420px;
+    max-height: min(300px, 42dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    padding: 6px;
+    z-index: var(--z-popover, 260);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .ms-slash-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    text-align: left;
+    font-size: 0.84rem;
+    color: var(--ink-primary);
+    transition: background 120ms ease;
+  }
+
+  .ms-slash-item:hover,
+  .ms-slash-item:focus-visible {
+    background: var(--brand-soft);
+  }
+
+  /* Zen focus mode hides outer sidebar cleanly to give Studios maximum canvas */
+  .ms-shell.is-zen {
+    grid-template-columns: 1fr;
+  }
+
+  .ms-shell.is-zen .ms-sidebar {
+    display: none;
+  }
+
+  /* Confetti celebration canvas overlay */
+  .ms-confetti-canvas {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9998;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* Fullscreen DAM Lightbox */
+  .ms-lightbox-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    background: #0d1311;
+    border-radius: var(--radius-lg);
+    min-height: 360px;
+    max-height: 62vh;
+    overflow: hidden;
+    padding: 16px;
+  }
+
+  .ms-lightbox-img {
+    max-width: 100%;
+    max-height: 58vh;
+    object-fit: contain;
+    border-radius: 10px;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* --- 12. Marketplace Bespoke Visual Covers --- */
+  .ms-tpl-cover {
+    position: relative;
+    height: 146px;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-subtle);
+    display: flex;
+    flex-direction: column;
+    isolation: isolate;
+  }
+
+  .ms-tpl-cover-inner {
+    flex: 1;
+    position: relative;
+    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ms-card-interactive:hover .ms-tpl-cover-inner {
+      transform: scale(1.04);
+    }
+  }
+
+  /* --- 13. Code Studio Resizable Split Handle & Hardware Device Bezel --- */
+  .ms-split-resizer {
+    width: 7px;
+    cursor: col-resize;
+    background: transparent;
+    position: relative;
+    transition: background 140ms ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ms-split-resizer::after {
+    content: '';
+    width: 3px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background 140ms ease, height 140ms ease;
+  }
+
+  .ms-split-resizer:hover::after,
+  .ms-split-resizer:focus-visible::after {
+    background: var(--brand);
+    height: 56px;
+  }
+
+  .ms-device-bezel {
+    display: flex;
+    flex-direction: column;
+    border-radius: 34px;
+    padding: 12px 10px 14px;
+    background: #171d1b;
+    box-shadow: 0 24px 52px rgba(0, 0, 0, 0.28), inset 0 0 0 2px rgba(255, 255, 255, 0.14);
+    height: 100%;
+    max-height: 760px;
+  }
+
+  .ms-device-notch {
+    width: 84px;
+    height: 16px;
+    border-radius: 999px;
+    background: #0a0d0c;
+    margin: 0 auto 10px;
+    flex-shrink: 0;
+  }
+
+  .ms-device-homebar {
+    width: 104px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.34);
+    margin: 10px auto 0;
+    flex-shrink: 0;
+  }
+
+  /* --- 14. Exhibition Poster Frame & Cinnabar Seal --- */
+  .ms-poster-stage {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    border-radius: 10px;
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background 220ms ease, padding 220ms ease;
+  }
+
+  .ms-red-seal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 6px;
+    border: 1.5px solid #b42318;
+    color: #b42318;
+    font-family: var(--font-serif);
+    font-weight: 800;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    border-radius: 4px;
+    line-height: 1.1;
+    background: rgba(180, 35, 24, 0.05);
+  }
+
+  /* --- 15. Speech Multi-Speaker Proportional Timeline Bar --- */
+  .ms-timeline-bar {
+    display: flex;
+    width: 100%;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    border: 1px solid var(--border-default);
+    background: var(--bg-subtle);
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .ms-timeline-seg {
+    height: 100%;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--ink-on-brand);
+    background: var(--brand);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: transform 160ms ease, opacity 160ms ease;
+  }
+
+  .ms-timeline-seg.is-alt {
+    background: var(--accent-bronze);
+    color: var(--ink-on-brand);
+  }
+
+  .ms-timeline-seg.is-speaking {
+    box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--brand);
+  }
+
+  /* --- 16. Auth Architectural Grid Backdrop & Accent Swatch Picker --- */
+  .ms-arch-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--ink-primary) 5%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--ink-primary) 5%, transparent) 1px, transparent 1px);
+    background-size: 36px 36px;
+  }
+
+  .ms-accent-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+    gap: 10px;
+  }
+
+  .ms-accent-card {
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1.5px solid var(--border-default);
+    background: var(--bg-surface);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    text-align: left;
+    transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  }
+
+  .ms-accent-card:hover {
+    transform: translateY(-1px);
+    border-color: var(--border-strong);
+  }
+
+  .ms-accent-card.is-active {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+  }
+
+  .ms-settings-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  @media (max-width: 960px) {
+    .ms-settings-split {
+      grid-template-columns: 1fr;
+    }
+  }
+}

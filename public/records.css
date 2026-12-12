@@ -1,0 +1,104 @@
+.record-filters,
+.record-tools,
+.record-menu,
+.chat-record-actions,
+.record-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.record-tools,
+.record-row {
+  justify-content: space-between;
+}
+.record-filters {
+  margin: 0.45rem 0 0.65rem;
+  gap: 0.2rem;
+}
+.record-filters button {
+  padding: 0.4rem 0.7rem;
+  border-radius: 8px;
+}
+.record-filters [aria-pressed='true'] {
+  background: var(--pale, #edf3e8);
+  color: var(--green, #356341);
+  font-weight: 650;
+}
+.record-list {
+  max-height: 55dvh;
+  overflow: auto;
+  display: grid;
+}
+.record-row,
+.record-excerpt {
+  border-bottom: 1px solid var(--line, #ddd);
+  padding: 0.35rem 0;
+}
+.record-select {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.4rem;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.record-select strong,
+.record-title {
+  overflow-wrap: anywhere;
+}
+.record-select small,
+.record-excerpt small {
+  color: var(--muted, #61665e);
+}
+.record-menu {
+  align-items: stretch;
+  flex-wrap: wrap;
+  padding-top: 1rem;
+}
+.record-danger {
+  color: #9e332f;
+  border-color: #e4c4bd;
+}
+.record-excerpt p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-title {
+  justify-content: space-between;
+  gap: 0.3rem;
+}
+.chat-record-actions {
+  flex-shrink: 0;
+}
+.record-tools {
+  flex-wrap: wrap;
+}
+.library-item > .record-more {
+  flex-shrink: 0;
+}
+.record-more::after {
+  content: '···';
+  font-weight: bold;
+  font-size: 1.15rem;
+}
+.record-more svg {
+  display: none;
+}
+.recent-record {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.recent-record .recent-item {
+  flex: 1;
+  min-width: 0;
+}
+.recent-record .record-more {
+  width: 28px;
+  height: 30px;
+  opacity: 0.7;
+}

@@ -1,0 +1,117 @@
+.model-inspector {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #304234;
+  min-width: 0;
+}
+.model-picker {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #465b4c;
+  margin-bottom: 14px;
+}
+.model-picker select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper, #fff);
+  color: inherit;
+}
+.model-report header,
+.model-notes > div,
+.model-timeline li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 9px;
+}
+.model-report header strong,
+.model-notes dd,
+.model-timeline span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.model-report header strong {
+  font-size: 16px;
+}
+.model-report header span {
+  font-size: 11px;
+  white-space: nowrap;
+  border-radius: 6px;
+  background: #e7efdf;
+  padding: 3px 6px;
+}
+.model-report-sub,
+.model-stat small,
+.model-timeline small {
+  color: #536650;
+  font-size: 12px;
+}
+.model-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.model-stat {
+  background: #f1f4ec;
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
+}
+.model-stat dt,
+.model-notes dt {
+  color: #4c6052;
+  font-size: 12px;
+}
+.model-stat dd {
+  margin: 3px 0 0;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.model-stat small,
+.model-timeline small {
+  display: block;
+  font-size: 11px;
+}
+.model-notes dd {
+  margin: 0;
+  text-align: right;
+}
+.model-notes > div {
+  padding: 3px 0;
+}
+.model-notes dt {
+  flex: none;
+}
+.model-report h3 {
+  font-size: 13px;
+  margin: 15px 0 5px;
+}
+.model-summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.model-timeline {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.model-timeline li {
+  border-left: 2px solid #bfcfb8;
+  padding: 3px 0 5px 8px;
+}
+.model-timeline time {
+  color: #536650;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.panel-tabs:has([data-action='model-tab']) {
+  gap: clamp(3px, 1vw, 12px);
+  flex-wrap: wrap;
+}

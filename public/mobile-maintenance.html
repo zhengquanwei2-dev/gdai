@@ -1,0 +1,1019 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F4F6F2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#131619" media="(prefers-color-scheme: dark)" />
+    <title>果冻AI · 移动端维护中（暂不可用）</title>
+    <link rel="icon" href="/favicon-jelly.svg?v=gdai3" type="image/svg+xml" />
+    <link rel="shortcut icon" href="/favicon.ico?v=gdai3" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f6f2;
+        --bg-glow-1: rgba(43, 122, 104, 0.10);
+        --bg-glow-2: rgba(240, 168, 148, 0.13);
+        --card: rgba(255, 255, 255, 0.94);
+        --card-border: rgba(43, 122, 104, 0.14);
+        --card-shadow: 0 18px 46px rgba(27, 42, 38, 0.08), 0 2px 8px rgba(27, 42, 38, 0.04);
+        --surface-soft: #eef2ee;
+        --ink: #1a2220;
+        --ink-2: #44514d;
+        --ink-3: #515f5a;
+        --accent: #226656;
+        --accent-deep: #194f43;
+        --accent-soft: #e6f4ef;
+        --accent-ink: #ffffff;
+        --warn: #8f5612;
+        --warn-soft: #fdf2e3;
+        --danger: #9f2d2d;
+        --danger-soft: #fcebea;
+        --success: #1d6b47;
+        --success-soft: #e6f6ee;
+        --blush: #f2a799;
+        --gold: #e7b863;
+        --line: rgba(30, 38, 36, 0.10);
+        --ring: rgba(43, 122, 104, 0.18);
+        --font-sans: 'MiSans VF', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+          'HarmonyOS Sans SC', 'Noto Sans SC', 'Helvetica Neue', sans-serif;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131619;
+          --bg-glow-1: rgba(92, 194, 166, 0.12);
+          --bg-glow-2: rgba(242, 167, 153, 0.09);
+          --card: rgba(26, 31, 36, 0.94);
+          --card-border: rgba(255, 255, 255, 0.10);
+          --card-shadow: 0 22px 54px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04);
+          --surface-soft: #21272d;
+          --ink: #eef2ef;
+          --ink-2: #b4c0ba;
+          --ink-3: #a2afa9;
+          --accent: #5cc2a6;
+          --accent-deep: #78d4ba;
+          --accent-soft: rgba(92, 194, 166, 0.16);
+          --accent-ink: #0e1916;
+          --warn: #f0b86b;
+          --warn-soft: rgba(240, 184, 107, 0.14);
+          --danger: #f29696;
+          --danger-soft: rgba(242, 150, 150, 0.14);
+          --success: #6ad39f;
+          --success-soft: rgba(106, 211, 159, 0.14);
+          --blush: #f09c8e;
+          --gold: #ecc272;
+          --line: rgba(255, 255, 255, 0.10);
+          --ring: rgba(92, 194, 166, 0.22);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        min-height: 100dvh;
+        min-height: 100svh;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding:
+          calc(env(safe-area-inset-top, 0px) + 18px)
+          18px
+          calc(env(safe-area-inset-bottom, 0px) + 22px);
+        background-image:
+          radial-gradient(circle at 16% 14%, var(--bg-glow-1) 0%, transparent 46%),
+          radial-gradient(circle at 88% 82%, var(--bg-glow-2) 0%, transparent 48%);
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+
+      .stage {
+        width: 100%;
+        max-width: 392px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 13px;
+        border-radius: 999px;
+        background: var(--card);
+        border: 1px solid var(--card-border);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink-2);
+        letter-spacing: 0.02em;
+      }
+
+      .brand-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+        animation: pulseSoft 2.2s ease-in-out infinite;
+      }
+
+      .card {
+        width: 100%;
+        padding: 26px 22px 22px;
+        border-radius: 28px;
+        background: var(--card);
+        border: 1px solid var(--card-border);
+        box-shadow: var(--card-shadow);
+        backdrop-filter: blur(16px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        position: relative;
+        overflow: hidden;
+      }
+
+      /* Cute interactive Shu scene */
+      .scene-btn {
+        position: relative;
+        width: 210px;
+        height: 178px;
+        margin-top: 2px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 24px;
+        transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      .scene-btn:active {
+        transform: scale(0.95);
+      }
+
+      .scene-btn.hop .mascot-body {
+        animation: mascotHop 460ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      .speech-pill {
+        min-height: 30px;
+        margin: 2px 0 14px;
+        padding: 5px 14px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: transform 180ms ease, opacity 180ms ease;
+      }
+
+      .title {
+        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 700;
+        line-height: 1.3;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+        text-wrap: balance;
+      }
+
+      .desc {
+        margin: 0 0 20px;
+        max-width: 296px;
+        font-size: 14px;
+        line-height: 1.65;
+        color: var(--ink-2);
+        text-wrap: pretty;
+      }
+
+      /* Mini cozy progress checklist */
+      .checklist {
+        width: 100%;
+        padding: 12px 14px;
+        margin-bottom: 18px;
+        border-radius: 18px;
+        background: var(--surface-soft);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        text-align: left;
+      }
+
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        color: var(--ink-2);
+      }
+
+      .step-done {
+        color: var(--ink);
+      }
+
+      .step-icon {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .icon-done {
+        background: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .icon-active {
+        background: var(--accent-soft);
+        border: 1.5px solid var(--accent);
+        position: relative;
+      }
+
+      .icon-active::after {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+        animation: pulseSoft 1.5s ease-in-out infinite;
+      }
+
+      .icon-wait {
+        border: 1.5px dashed var(--ink-3);
+        opacity: 0.65;
+      }
+
+      .step-tag {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .actions {
+        width: 100%;
+        display: flex;
+        gap: 10px;
+      }
+
+      .btn-primary {
+        flex: 1;
+        min-height: 48px;
+        padding: 0 18px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-size: 14px;
+        font-weight: 650;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        box-shadow: 0 8px 20px rgba(43, 122, 104, 0.24);
+        transition: transform 110ms ease, background-color 140ms ease, opacity 140ms ease;
+      }
+
+      .btn-primary:active:not(:disabled) {
+        transform: scale(0.96);
+        background: var(--accent-deep);
+      }
+
+      .btn-primary:disabled {
+        opacity: 0.65;
+      }
+
+      .btn-pet {
+        min-width: 48px;
+        min-height: 48px;
+        padding: 0 15px;
+        border-radius: 999px;
+        background: var(--surface-soft);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        transition: transform 110ms ease, background-color 140ms ease;
+      }
+
+      .btn-pet:active {
+        transform: scale(0.95);
+      }
+
+      .status-line {
+        min-height: 18px;
+        margin: 12px 0 0;
+        font-size: 12.5px;
+        color: var(--ink-3);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.5;
+      }
+
+      .meta-box {
+        width: 100%;
+        margin: 0 0 16px;
+        padding: 10px 13px;
+        border-radius: 14px;
+        background: var(--surface-soft);
+        border: 1px solid var(--line);
+        text-align: left;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--ink-2);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .meta-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .meta-label {
+        color: var(--ink-3);
+        font-weight: 600;
+      }
+
+      .meta-value {
+        color: var(--ink);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .brand[data-state='ready'] {
+        background: var(--success-soft);
+        color: var(--success);
+        border-color: transparent;
+      }
+      .brand[data-state='ready'] .brand-dot {
+        background: var(--success);
+      }
+
+      .brand[data-state='maint'] {
+        background: var(--warn-soft);
+        color: var(--warn);
+        border-color: transparent;
+      }
+      .brand[data-state='maint'] .brand-dot {
+        background: var(--warn);
+      }
+
+      .brand[data-state='error'] {
+        background: var(--danger-soft);
+        color: var(--danger);
+        border-color: transparent;
+      }
+      .brand[data-state='error'] .brand-dot {
+        background: var(--danger);
+      }
+
+      .desktop-link {
+        margin-top: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 14px;
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: var(--accent-deep);
+        text-decoration: none;
+        font-size: 13.5px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+
+      .desktop-link:hover {
+        background: var(--accent-soft);
+        border-color: var(--card-border);
+      }
+
+      .copy-url-btn {
+        margin-top: 12px;
+        width: 100%;
+        min-height: 46px;
+        padding: 10px 16px;
+        border-radius: 14px;
+        border: 1.5px solid var(--accent);
+        background: var(--accent-soft);
+        color: var(--accent-deep);
+        font-size: 13.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: transform 110ms ease, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+      }
+
+      .copy-url-btn:active {
+        transform: scale(0.97);
+      }
+
+      .copy-url-btn[data-copied='1'] {
+        background: var(--success-soft);
+        border-color: var(--success);
+        color: var(--success);
+      }
+
+      .footer-note {
+        font-size: 12px;
+        color: var(--ink-3);
+        text-align: center;
+        line-height: 1.5;
+      }
+
+      /* SVG Keyframes (compositor-friendly transform & opacity only) */
+      .float-slow {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: floatY 3.4s ease-in-out infinite;
+      }
+
+      .sprout-sway {
+        transform-box: fill-box;
+        transform-origin: bottom center;
+        animation: sway 2.8s ease-in-out infinite;
+      }
+
+      .steam-1 {
+        animation: steamRise 2.6s ease-in-out infinite;
+      }
+
+      .steam-2 {
+        animation: steamRise 2.6s ease-in-out 0.9s infinite;
+      }
+
+      .sparkle-twinkle {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: twinkle 2.4s ease-in-out infinite;
+      }
+
+      .eye-blink {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: blink 4.6s ease-in-out infinite;
+      }
+
+      .gear-spin {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: spinSlow 9s linear infinite;
+      }
+
+      .heart-pop {
+        position: absolute;
+        pointer-events: none;
+        font-size: 14px;
+        color: var(--blush);
+        animation: heartFloat 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      @keyframes floatY {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-6px); }
+      }
+
+      @keyframes sway {
+        0%, 100% { transform: rotate(-4deg); }
+        50% { transform: rotate(6deg); }
+      }
+
+      @keyframes steamRise {
+        0% { transform: translateY(6px); opacity: 0; }
+        45% { opacity: 0.72; }
+        100% { transform: translateY(-10px); opacity: 0; }
+      }
+
+      @keyframes twinkle {
+        0%, 100% { transform: scale(0.85); opacity: 0.45; }
+        50% { transform: scale(1.12); opacity: 1; }
+      }
+
+      @keyframes blink {
+        0%, 44%, 48%, 100% { transform: scaleY(1); }
+        46% { transform: scaleY(0.12); }
+      }
+
+      @keyframes spinSlow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes pulseSoft {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.85); }
+      }
+
+      @keyframes mascotHop {
+        0% { transform: translateY(0) scale(1); }
+        35% { transform: translateY(-14px) scale(1.04, 0.96); }
+        70% { transform: translateY(2px) scale(0.97, 1.03); }
+        100% { transform: translateY(0) scale(1); }
+      }
+
+      @keyframes heartFloat {
+        0% { transform: translate(-50%, 0) scale(0.7); opacity: 0; }
+        25% { opacity: 1; }
+        100% { transform: translate(-50%, -44px) scale(1.15); opacity: 0; }
+      }
+
+      @media (max-height: 700px) {
+        body {
+          padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+          padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+        }
+        .stage {
+          gap: 10px;
+        }
+        .card {
+          padding: 18px 18px 16px;
+        }
+        .scene-btn {
+          width: 180px;
+          height: 146px;
+        }
+        .scene-btn svg {
+          width: 176px;
+          height: 146px;
+        }
+        .speech-pill {
+          margin: 0 0 10px;
+        }
+        .desc {
+          margin-bottom: 14px;
+        }
+        .checklist {
+          margin-bottom: 14px;
+          padding: 10px 12px;
+          gap: 8px;
+        }
+        .status-line {
+          margin-top: 8px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .brand-dot,
+        .icon-active::after,
+        .float-slow,
+        .sprout-sway,
+        .steam-1,
+        .steam-2,
+        .sparkle-twinkle,
+        .eye-blink,
+        .gear-spin {
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage">
+      <div class="brand" id="statePill" data-state="maint" role="status" aria-live="polite">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span id="statePillText">果冻AI · 移动端暂不可用（维护中）</span>
+      </div>
+
+      <section class="card" aria-labelledby="maint-title">
+        <!-- Interactive Star-Petal Jelly AI Mascot "小果冻" -->
+        <button
+          type="button"
+          class="scene-btn"
+          id="shuBtn"
+          aria-label="轻点和小果冻互动打气"
+        >
+          <svg
+            viewBox="0 0 220 185"
+            width="210"
+            height="176"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <!-- Soft celadon halo -->
+            <circle cx="110" cy="96" r="64" fill="var(--accent-soft)" />
+            <circle cx="110" cy="96" r="76" stroke="var(--ring)" stroke-width="1.2" stroke-dasharray="4 6" />
+
+            <!-- Cozy floating sparkles & tiny gear -->
+            <g class="gear-spin">
+              <circle cx="171" cy="52" r="9.5" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 2.6" />
+              <circle cx="171" cy="52" r="3.5" fill="var(--accent)" />
+            </g>
+            <g class="sparkle-twinkle">
+              <path
+                d="M46 54L48.5 60.5L55 63L48.5 65.5L46 72L43.5 65.5L37 63L43.5 60.5L46 54Z"
+                fill="var(--gold)"
+              />
+            </g>
+            <circle cx="176" cy="118" r="3.5" fill="var(--blush)" opacity="0.82" />
+            <circle cx="42" cy="122" r="2.8" fill="var(--accent)" opacity="0.58" />
+
+            <!-- Ground shadow -->
+            <ellipse cx="110" cy="156" rx="44" ry="8" fill="var(--ink)" opacity="0.11" />
+
+            <!-- Star-Petal Jelly Mascot Body -->
+            <g class="mascot-body">
+              <g class="float-slow" transform="translate(110 96)">
+                <!-- Subtle 3D ink offset shadow -->
+                <path
+                  d="M 0,-46 C 16,-46 24,-37.5 29.2,-29.2 C 37.5,-24 46,-16 46,0 C 46,16 37.5,24 29.2,29.2 C 24,37.5 16,46 0,46 C -16,46 -24,37.5 -29.2,29.2 C -37.5,24 -46,16 -46,0 C -46,-16 -37.5,-24 -29.2,-29.2 C -24,-37.5 -16,-46 0,-46 Z"
+                  fill="#0b0c0e"
+                  opacity="0.16"
+                  transform="translate(0 5)"
+                />
+                <!-- Pure white four-petal jelly body with crisp ink stroke -->
+                <path
+                  d="M 0,-46 C 16,-46 24,-37.5 29.2,-29.2 C 37.5,-24 46,-16 46,0 C 46,16 37.5,24 29.2,29.2 C 24,37.5 16,46 0,46 C -16,46 -24,37.5 -29.2,29.2 C -37.5,24 -46,16 -46,0 C -46,-16 -37.5,-24 -29.2,-29.2 C -24,-37.5 -16,-46 0,-46 Z"
+                  fill="url(#jellyBody)"
+                  stroke="#0b0c0e"
+                  stroke-width="6.2"
+                  stroke-linejoin="round"
+                />
+                <!-- Glossy jelly top-left highlight -->
+                <path
+                  d="M -22,-22 C -17,-30 -8,-34 2,-34"
+                  stroke="#ffffff"
+                  stroke-width="4.5"
+                  stroke-linecap="round"
+                  opacity="0.92"
+                />
+                <!-- Rosy cute blush dots -->
+                <ellipse cx="-20" cy="11" rx="6.2" ry="3.4" fill="var(--blush)" opacity="0.65" />
+                <ellipse cx="20" cy="11" rx="6.2" ry="3.4" fill="var(--blush)" opacity="0.65" />
+                <!-- Central blinking four-point star eye -->
+                <g class="eye-blink">
+                  <path
+                    d="M 0,-19.5 C 3.4,-6.8 6.8,-3.4 19.5,0 C 6.8,3.4 3.4,6.8 0,19.5 C -3.4,6.8 -6.8,3.4 -19.5,0 C -6.8,-3.4 -3.4,-6.8 0,-19.5 Z"
+                    fill="#0b0c0e"
+                  />
+                </g>
+                <!-- Tiny playful wrench badge -->
+                <g transform="translate(26 18) rotate(-20)">
+                  <rect x="0" y="5" width="20" height="4.8" rx="2.4" fill="#eef6f2" stroke="#0b0c0e" stroke-width="2" />
+                  <circle cx="22" cy="7.4" r="5" fill="#eef6f2" stroke="#0b0c0e" stroke-width="2" />
+                  <rect x="22" y="5.6" width="5.5" height="3.6" rx="1" fill="var(--accent-soft)" />
+                </g>
+              </g>
+            </g>
+
+            <defs>
+              <radialGradient id="jellyBody" cx="35%" cy="28%" r="76%">
+                <stop offset="0%" stop-color="#ffffff" />
+                <stop offset="72%" stop-color="#f7fbf9" />
+                <stop offset="100%" stop-color="#e7f3ee" />
+              </radialGradient>
+            </defs>
+          </svg>
+        </button>
+
+        <div class="speech-pill" id="speechPill" aria-live="polite">
+          小果冻正在给移动端抛光升级…
+        </div>
+
+        <h1 class="title" id="maint-title">移动端暂不可用，正在升级维护</h1>
+        <p class="desc" id="maintDesc">
+          我们正在打磨更顺手的掌上创作体验。你的全部项目、对话与云端作品均安稳保存在后台，桌面端工作台可正常使用。
+        </p>
+
+        <div class="meta-box" aria-label="实时服务状态与恢复说明">
+          <div class="meta-row">
+            <span class="meta-label">当前状态</span>
+            <span class="meta-value" id="metaStatus">移动端维护中（暂不可用）</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">最近检测</span>
+            <span class="meta-value" id="metaChecked">正在检测服务状态…</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">恢复说明</span>
+            <span class="meta-value" id="metaEta">以实时检测为准（暂未设定固定倒计时）</span>
+          </div>
+        </div>
+
+        <div class="checklist" aria-label="维护进度说明">
+          <div class="step step-done">
+            <span class="step-icon icon-done" aria-hidden="true">✓</span>
+            <span>项目与云端作品已安全锁定</span>
+            <span class="step-tag">完成</span>
+          </div>
+          <div class="step step-done">
+            <span class="step-icon icon-active" aria-hidden="true"></span>
+            <span>更新掌上工坊界面与交互细节</span>
+            <span class="step-tag" id="step2Tag">进行中</span>
+          </div>
+          <div class="step" id="step3Row">
+            <span class="step-icon icon-wait" id="step3Icon" aria-hidden="true"></span>
+            <span>恢复访问并同步最新创作状态</span>
+            <span class="step-tag" id="step3Tag" style="display: none;">已就绪</span>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn-primary" id="retryBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span id="retryText">重新检测状态</span>
+          </button>
+
+          <button type="button" class="btn-pet" id="petBtn" aria-label="戳戳小果冻打气">
+            <span>打气</span>
+            <span id="petCount" class="tabular-nums"></span>
+          </button>
+        </div>
+
+        <button type="button" class="copy-url-btn" id="copyUrlBtn">
+          <span id="copyUrlText">📋 复制网址，去电脑打开体验</span>
+        </button>
+
+        <a class="desktop-link" href="/?view=desktop" id="desktopLink">
+          返回桌面工作台（电脑浏览器访问）
+        </a>
+
+        <p class="status-line" id="statusLine" role="status" aria-live="polite">
+          正在连接服务端确认最新状态…
+        </p>
+      </section>
+
+      <footer class="footer-note">
+        果冻AI · 桌面端工作台正常提供服务
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        var quotes = [
+          '小果冻正在给移动端抛光升级…',
+          'Q 弹一下，擦亮每一枚按钮～',
+          '星瓣蓄力中，马上就好！',
+          '你的作品都好好收着呢，放心～',
+          '收到加油啦，灵光值拉满 ✦',
+          '果冻回弹中，很快回来见你～'
+        ];
+        var quoteIdx = 0;
+        var cheers = 0;
+        var serviceReady = false;
+
+        var shuBtn = document.getElementById('shuBtn');
+        var petBtn = document.getElementById('petBtn');
+        var petCount = document.getElementById('petCount');
+        var speechPill = document.getElementById('speechPill');
+        var retryBtn = document.getElementById('retryBtn');
+        var retryText = document.getElementById('retryText');
+        var statusLine = document.getElementById('statusLine');
+        var statePill = document.getElementById('statePill');
+        var statePillText = document.getElementById('statePillText');
+        var maintTitle = document.getElementById('maint-title');
+        var maintDesc = document.getElementById('maintDesc');
+        var metaStatus = document.getElementById('metaStatus');
+        var metaChecked = document.getElementById('metaChecked');
+        var metaEta = document.getElementById('metaEta');
+        var step2Tag = document.getElementById('step2Tag');
+        var step3Row = document.getElementById('step3Row');
+        var step3Icon = document.getElementById('step3Icon');
+        var step3Tag = document.getElementById('step3Tag');
+
+        function formatNow() {
+          var d = new Date();
+          var pad = function (n) { return String(n).padStart(2, '0'); };
+          return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+        }
+
+        function fetchWithTimeout(url, opts, ms) {
+          var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+          var merged = Object.assign({ cache: 'no-store' }, opts || {});
+          if (ctrl) merged.signal = ctrl.signal;
+          return fetch(url, merged).finally(function () {
+            if (timer) clearTimeout(timer);
+          });
+        }
+
+        function applyState(kind, detail) {
+          var checkedAt = formatNow();
+          metaChecked.textContent = checkedAt;
+          statePill.setAttribute('data-state', kind);
+
+          if (kind === 'ready') {
+            serviceReady = true;
+            statePillText.textContent = '果冻AI · 移动端已恢复可用';
+            maintTitle.textContent = '掌上工坊已恢复开放';
+            maintDesc.textContent = '移动端维护已完成，核心服务运行正常。点击下方按钮即可直接进入掌上创作空间。';
+            metaStatus.textContent = '已恢复可用';
+            metaEta.textContent = '维护已完成，可立即访问';
+            step2Tag.textContent = '完成';
+            step3Row.classList.add('step-done');
+            step3Icon.className = 'step-icon icon-done';
+            step3Icon.textContent = '✓';
+            step3Tag.style.display = 'inline';
+            speechPill.textContent = '升级好啦，欢迎回来继续创作！';
+            retryText.textContent = '立即进入掌上工坊';
+            statusLine.textContent = '已于 ' + checkedAt + ' 确认服务恢复正常。';
+            return;
+          }
+
+          serviceReady = false;
+          step2Tag.textContent = '进行中';
+          step3Row.classList.remove('step-done');
+          step3Icon.className = 'step-icon icon-wait';
+          step3Icon.textContent = '';
+          step3Tag.style.display = 'none';
+
+          if (kind === 'error') {
+            statePillText.textContent = '果冻AI · 状态检测失败';
+            maintTitle.textContent = '暂时无法获取服务状态';
+            maintDesc.textContent = '网络连接异常或服务端暂未响应，请检查网络后点击下方按钮重新检测，或在电脑端打开桌面工作台。';
+            metaStatus.textContent = '状态检测失败';
+            metaEta.textContent = '请恢复网络后重试';
+            retryText.textContent = '重试状态检测';
+            statusLine.textContent = detail || ('于 ' + checkedAt + ' 检测失败，请稍后重试。');
+            return;
+          }
+
+          statePillText.textContent = '果冻AI · 移动端暂不可用（维护中）';
+          maintTitle.textContent = '移动端暂不可用，正在升级维护';
+          maintDesc.textContent = '我们正在打磨更顺手的掌上创作体验。你的全部项目、对话与云端作品均安稳保存在后台，桌面端工作台可正常使用。';
+          metaStatus.textContent = detail || '移动端维护中（暂不可用）';
+          metaEta.textContent = '以实时检测为准（暂未设定固定倒计时）';
+          retryText.textContent = '重新检测状态';
+          statusLine.textContent = '已于 ' + checkedAt + ' 完成检测：移动端仍在维护中。';
+        }
+
+        function probeStatus(manual) {
+          if (retryBtn.disabled) return;
+          retryBtn.disabled = true;
+          retryText.textContent = '正在检测…';
+          if (manual) {
+            statusLine.textContent = '正在向服务端查询最新状态…';
+          }
+
+          Promise.all([
+            fetchWithTimeout('/api/health', { method: 'GET' }, 6000)
+              .then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (body) {
+                  return { ok: r.ok && body && body.ok !== false, status: r.status };
+                });
+              }),
+            fetchWithTimeout('/mobile/', { method: 'HEAD' }, 6000)
+              .then(function (r) {
+                return {
+                  ok: r.ok,
+                  status: r.status,
+                  maint: r.status === 503 || r.headers.get('x-moshu-mobile-maintenance') === '1'
+                };
+              })
+          ])
+            .then(function (results) {
+              var health = results[0];
+              var mobile = results[1];
+              if (!health.ok && health.status === 503) {
+                applyState('maint', '核心服务维护中（暂不可用）');
+              } else if (!health.ok) {
+                applyState('error', '健康接口返回异常状态（HTTP ' + health.status + '），请稍后重试。');
+              } else if (mobile.maint) {
+                applyState('maint', '移动端维护中（核心服务正常）');
+              } else if (mobile.ok) {
+                applyState('ready');
+              } else {
+                applyState('error', '移动端状态探测失败（HTTP ' + mobile.status + '），请稍后重试。');
+              }
+            })
+            .catch(function () {
+              applyState('error', '网络请求超时或中断，暂时无法连接服务端。');
+            })
+            .finally(function () {
+              retryBtn.disabled = false;
+            });
+        }
+
+        function cheerShu() {
+          cheers += 1;
+          quoteIdx = (quoteIdx + 1) % quotes.length;
+          speechPill.textContent = quotes[quoteIdx];
+          petCount.textContent = cheers > 0 ? '+' + cheers : '';
+          statusLine.textContent = '已给小果冻打气 ' + cheers + ' 次';
+
+          shuBtn.classList.remove('hop');
+          void shuBtn.offsetWidth;
+          shuBtn.classList.add('hop');
+
+          var heart = document.createElement('span');
+          heart.className = 'heart-pop';
+          heart.textContent = cheers % 2 === 0 ? '✦' : '♥';
+          heart.style.left = (46 + ((cheers * 11) % 24)) + '%';
+          heart.style.top = '34%';
+          shuBtn.appendChild(heart);
+          setTimeout(function () {
+            heart.remove();
+          }, 900);
+        }
+
+        shuBtn.addEventListener('click', cheerShu);
+        petBtn.addEventListener('click', cheerShu);
+
+        retryBtn.addEventListener('click', function () {
+          if (serviceReady) {
+            window.location.replace('/mobile/');
+            return;
+          }
+          probeStatus(true);
+        });
+
+        var copyUrlBtn = document.getElementById('copyUrlBtn');
+        var copyUrlText = document.getElementById('copyUrlText');
+        var copyTimer = null;
+        if (copyUrlBtn && copyUrlText) {
+          copyUrlBtn.addEventListener('click', function () {
+            var desktopUrl = 'https://www.gdai.fun/';
+            var onSuccess = function () {
+              copyUrlBtn.setAttribute('data-copied', '1');
+              copyUrlText.textContent = '✓ 已复制网址！去电脑浏览器粘贴打开';
+              statusLine.textContent = '已复制 ' + desktopUrl + '，在电脑浏览器粘贴即可体验完整工作台。';
+              if (copyTimer) clearTimeout(copyTimer);
+              copyTimer = setTimeout(function () {
+                copyUrlBtn.removeAttribute('data-copied');
+                copyUrlText.textContent = '📋 复制网址，去电脑打开体验';
+              }, 2600);
+            };
+            var fallbackCopy = function () {
+              try {
+                var ta = document.createElement('textarea');
+                ta.value = desktopUrl;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                var ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (ok) {
+                  onSuccess();
+                  return;
+                }
+              } catch (e) {}
+              statusLine.textContent = '请手动复制网址在电脑端打开：' + desktopUrl;
+            };
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              navigator.clipboard.writeText(desktopUrl).then(onSuccess).catch(fallbackCopy);
+            } else {
+              fallbackCopy();
+            }
+          });
+        }
+
+        probeStatus(false);
+      })();
+    </script>
+  </body>
+</html>

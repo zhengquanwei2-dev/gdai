@@ -1,0 +1,9 @@
+{
+  "requests": 1440,
+  "http_status": {
+    "200": 1440
+  },
+  "body_only_lines": 0,
+  "p95_ms": 3.4,
+  "finished": true
+}

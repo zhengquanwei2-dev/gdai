@@ -1,0 +1,2279 @@
+{
+  "workflow": {
+    "version": 0.4,
+    "name": "正常换装导入验收",
+    "nodes": [
+      {
+        "id": 88,
+        "type": "VAEEncode",
+        "mode": 0,
+        "pos": [
+          689.9999190306344,
+          71.2817768363524
+        ],
+        "widgets_values": [],
+        "inputs": [
+          {
+            "name": "pixels",
+            "type": "IMAGE",
+            "link": 178
+          },
+          {
+            "name": "vae",
+            "type": "VAE",
+            "link": 236
+          }
+        ],
+        "outputs": [
+          {
+            "type": "LATENT",
+            "links": [
+              228
+            ]
+          }
+        ]
+      },
+      {
+        "id": 66,
+        "type": "ModelSamplingAuraFlow",
+        "mode": 0,
+        "pos": [
+          449.999970657899,
+          -80.00000027914652
+        ],
+        "widgets_values": [
+          3
+        ],
+        "inputs": [
+          {
+            "name": "model",
+            "type": "MODEL",
+            "link": 191
+          },
+          {
+            "name": "shift",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "shift"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "MODEL",
+            "links": [
+              141
+            ]
+          }
+        ]
+      },
+      {
+        "id": 75,
+        "type": "CFGNorm",
+        "mode": 0,
+        "pos": [
+          689.9999190306344,
+          -80.00000027914652
+        ],
+        "widgets_values": [
+          1
+        ],
+        "inputs": [
+          {
+            "name": "model",
+            "type": "MODEL",
+            "link": 141
+          },
+          {
+            "name": "strength",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "strength"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "MODEL",
+            "links": [
+              225
+            ]
+          }
+        ]
+      },
+      {
+        "id": 93,
+        "type": "ImageScaleToTotalPixels",
+        "mode": 0,
+        "pos": [
+          448.2051390427502,
+          91.92264851853125
+        ],
+        "widgets_values": [
+          "lanczos",
+          1,
+          1
+        ],
+        "inputs": [
+          {
+            "name": "image",
+            "type": "IMAGE",
+            "link": 199
+          },
+          {
+            "name": "upscale_method",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "upscale_method"
+            }
+          },
+          {
+            "name": "megapixels",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "megapixels"
+            }
+          },
+          {
+            "name": "resolution_steps",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "resolution_steps"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "IMAGE",
+            "links": [
+              178
+            ]
+          }
+        ]
+      },
+      {
+        "id": 102,
+        "type": "Image Saver Simple",
+        "mode": 0,
+        "pos": [
+          74.94889170915587,
+          190.9998649686456
+        ],
+        "widgets_values": [
+          "%time_%basemodelname_%seed",
+          "qwen_edit/%date",
+          "webp",
+          false,
+          100,
+          false,
+          true,
+          false,
+          0,
+          "%Y-%m-%d-%H%M%S",
+          true
+        ],
+        "inputs": [
+          {
+            "name": "images",
+            "type": "IMAGE",
+            "link": 188
+          },
+          {
+            "name": "metadata",
+            "type": "METADATA",
+            "link": 208
+          },
+          {
+            "name": "filename",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "filename"
+            }
+          },
+          {
+            "name": "path",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "path"
+            }
+          },
+          {
+            "name": "extension",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "extension"
+            }
+          },
+          {
+            "name": "lossless_webp",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "lossless_webp"
+            }
+          },
+          {
+            "name": "quality_jpeg_or_webp",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "quality_jpeg_or_webp"
+            }
+          },
+          {
+            "name": "optimize_png",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "optimize_png"
+            }
+          },
+          {
+            "name": "embed_workflow",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "embed_workflow"
+            }
+          },
+          {
+            "name": "save_workflow_as_json",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "save_workflow_as_json"
+            }
+          },
+          {
+            "name": "counter",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "counter"
+            }
+          },
+          {
+            "name": "time_format",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "time_format"
+            }
+          },
+          {
+            "name": "show_preview",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "show_preview"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "STRING",
+            "links": null
+          },
+          {
+            "type": "STRING",
+            "links": null
+          }
+        ]
+      },
+      {
+        "id": 77,
+        "type": "TextEncodeQwenImageEdit",
+        "mode": 0,
+        "title": "反向提示词",
+        "pos": [
+          519.999909954322,
+          779.9997747832338
+        ],
+        "widgets_values": [
+          "模糊、扭曲、低清晰度、服装破损、透明面料、缺失的衣物、不自然的手部、额外的肢体、改变人物面容或背景"
+        ],
+        "inputs": [
+          {
+            "name": "clip",
+            "type": "CLIP",
+            "link": 202
+          },
+          {
+            "name": "vae",
+            "type": "VAE",
+            "link": 235
+          },
+          {
+            "name": "image",
+            "type": "IMAGE",
+            "link": 223
+          },
+          {
+            "name": "prompt",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "prompt"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "CONDITIONING",
+            "links": [
+              227
+            ]
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "type": "VAEDecode",
+        "mode": 0,
+        "pos": [
+          1182.9615756396827,
+          -140.21750475076047
+        ],
+        "widgets_values": [],
+        "inputs": [
+          {
+            "name": "samples",
+            "type": "LATENT",
+            "link": 231
+          },
+          {
+            "name": "vae",
+            "type": "VAE",
+            "link": 233
+          }
+        ],
+        "outputs": [
+          {
+            "type": "IMAGE",
+            "links": [
+              188
+            ]
+          }
+        ]
+      },
+      {
+        "id": 99,
+        "type": "MarkdownNote",
+        "mode": 0,
+        "title": "Model links",
+        "pos": [
+          1180.0001787899682,
+          10.000043613697322
+        ],
+        "widgets_values": [
+          "正常换装工作流：只修改服装款式、颜色和材质，保持完整穿着。使用前在模型节点选择兼容 Qwen Image Edit 的换装模型，并上传你有权使用的参考图片。模型和参考图需要重新选择；没有携带原文件的图片、模型及 LoRA 预设。"
+        ],
+        "inputs": [],
+        "outputs": []
+      },
+      {
+        "id": 117,
+        "type": "PrimitiveInt",
+        "mode": 0,
+        "title": "Seed",
+        "pos": [
+          689.9999190306344,
+          230.00000720977718
+        ],
+        "widgets_values": [
+          0,
+          "fixed"
+        ],
+        "inputs": [
+          {
+            "name": "value",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "value"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "INT",
+            "links": [
+              211,
+              229
+            ]
+          }
+        ]
+      },
+      {
+        "id": 121,
+        "type": "ClownsharKSampler_Beta",
+        "mode": 0,
+        "pos": [
+          929.9998674033698,
+          -80.00000027914652
+        ],
+        "widgets_values": [
+          0.5,
+          "linear/euler",
+          "simple",
+          30,
+          -1,
+          1,
+          1,
+          0,
+          "fixed",
+          "standard",
+          true
+        ],
+        "inputs": [
+          {
+            "name": "model",
+            "type": "MODEL",
+            "link": 225
+          },
+          {
+            "name": "positive",
+            "type": "CONDITIONING",
+            "link": 226
+          },
+          {
+            "name": "negative",
+            "type": "CONDITIONING",
+            "link": 227
+          },
+          {
+            "name": "latent_image",
+            "type": "LATENT",
+            "link": 228
+          },
+          {
+            "name": "sigmas",
+            "type": "SIGMAS",
+            "link": null
+          },
+          {
+            "name": "guides",
+            "type": "GUIDES",
+            "link": null
+          },
+          {
+            "name": "options",
+            "type": "OPTIONS",
+            "link": null
+          },
+          {
+            "name": "eta",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "eta"
+            }
+          },
+          {
+            "name": "sampler_name",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "sampler_name"
+            }
+          },
+          {
+            "name": "scheduler",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "scheduler"
+            }
+          },
+          {
+            "name": "steps",
+            "type": "INT",
+            "link": 239,
+            "widget": {
+              "name": "steps"
+            }
+          },
+          {
+            "name": "steps_to_run",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "steps_to_run"
+            }
+          },
+          {
+            "name": "denoise",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "denoise"
+            }
+          },
+          {
+            "name": "cfg",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "cfg"
+            }
+          },
+          {
+            "name": "seed",
+            "type": "INT",
+            "link": 229,
+            "widget": {
+              "name": "seed"
+            }
+          },
+          {
+            "name": "sampler_mode",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "sampler_mode"
+            }
+          },
+          {
+            "name": "bongmath",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "bongmath"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "LATENT",
+            "links": null
+          },
+          {
+            "type": "LATENT",
+            "links": [
+              231
+            ]
+          },
+          {
+            "type": "OPTIONS",
+            "links": null
+          }
+        ]
+      },
+      {
+        "id": 119,
+        "type": "TextEncodeQwenImageEditPlus",
+        "mode": 0,
+        "title": "正向提示词",
+        "pos": [
+          518.0252802228468,
+          376.1239595905785
+        ],
+        "widgets_values": [
+          "将参考图中人物的服装更换为合身的浅蓝色长袖衬衫和深蓝色长裤，衣物完整、不透明，保留正常穿着。只改变服装款式、颜色和面料，保持人物面容、发型、姿态以及背景一致，使衣料褶皱、光照与原图自然融合。"
+        ],
+        "inputs": [
+          {
+            "name": "clip",
+            "type": "CLIP",
+            "link": 216
+          },
+          {
+            "name": "vae",
+            "type": "VAE",
+            "link": 234
+          },
+          {
+            "name": "image1",
+            "type": "IMAGE",
+            "link": 224
+          },
+          {
+            "name": "image2",
+            "type": "IMAGE",
+            "link": null
+          },
+          {
+            "name": "image3",
+            "type": "IMAGE",
+            "link": null
+          },
+          {
+            "name": "prompt",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "prompt"
+            }
+          },
+          {
+            "name": "image4",
+            "type": "IMAGE",
+            "link": null
+          }
+        ],
+        "outputs": [
+          {
+            "type": "CONDITIONING",
+            "links": [
+              226
+            ]
+          }
+        ]
+      },
+      {
+        "id": 106,
+        "type": "Image Saver Metadata",
+        "mode": 0,
+        "pos": [
+          933.5258002122368,
+          533.5974763528607
+        ],
+        "widgets_values": [
+          "normal-outfit-edit",
+          "将参考图中人物的服装更换为合身的浅蓝色长袖衬衫和深蓝色长裤，衣物完整、不透明，保留正常穿着。只改变服装款式、颜色和面料，保持人物面容、发型、姿态以及背景一致，使衣料褶皱、光照与原图自然融合。",
+          "模糊、扭曲、低清晰度、服装破损、透明面料、缺失的衣物、不自然的手部、额外的肢体、改变人物面容或背景",
+          512,
+          512,
+          0,
+          20,
+          1,
+          "euler",
+          "beta57",
+          1,
+          0,
+          "",
+          false,
+          true,
+          "正常换装"
+        ],
+        "inputs": [
+          {
+            "name": "modelname",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "modelname"
+            }
+          },
+          {
+            "name": "positive",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "positive"
+            }
+          },
+          {
+            "name": "negative",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "negative"
+            }
+          },
+          {
+            "name": "width",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "width"
+            }
+          },
+          {
+            "name": "height",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "height"
+            }
+          },
+          {
+            "name": "seed_value",
+            "type": "INT",
+            "link": 211,
+            "widget": {
+              "name": "seed_value"
+            }
+          },
+          {
+            "name": "steps",
+            "type": "INT",
+            "link": 240,
+            "widget": {
+              "name": "steps"
+            }
+          },
+          {
+            "name": "cfg",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "cfg"
+            }
+          },
+          {
+            "name": "sampler_name",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "sampler_name"
+            }
+          },
+          {
+            "name": "scheduler_name",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "scheduler_name"
+            }
+          },
+          {
+            "name": "denoise",
+            "type": "FLOAT",
+            "link": null,
+            "widget": {
+              "name": "denoise"
+            }
+          },
+          {
+            "name": "clip_skip",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "clip_skip"
+            }
+          },
+          {
+            "name": "additional_hashes",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "additional_hashes"
+            }
+          },
+          {
+            "name": "download_civitai_data",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "download_civitai_data"
+            }
+          },
+          {
+            "name": "easy_remix",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "easy_remix"
+            }
+          },
+          {
+            "name": "custom",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "custom"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "METADATA",
+            "links": [
+              208
+            ]
+          },
+          {
+            "type": "STRING",
+            "links": null
+          },
+          {
+            "type": "STRING",
+            "links": null
+          }
+        ]
+      },
+      {
+        "id": 124,
+        "type": "Int Literal (Image Saver)",
+        "mode": 0,
+        "pos": [
+          661.7158129909947,
+          -222.71062988989357
+        ],
+        "widgets_values": [
+          6
+        ],
+        "inputs": [
+          {
+            "name": "int",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "int"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "INT",
+            "links": [
+              239,
+              240
+            ]
+          }
+        ]
+      },
+      {
+        "id": 115,
+        "type": "INTConstant",
+        "mode": 4,
+        "title": "Steps",
+        "pos": [
+          301.3330833989969,
+          -342.9999859264721
+        ],
+        "widgets_values": [
+          8
+        ],
+        "inputs": [
+          {
+            "name": "value",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "value"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "INT",
+            "links": [
+              206,
+              230
+            ]
+          }
+        ]
+      },
+      {
+        "id": 103,
+        "type": "Power Lora Loader (rgthree)",
+        "mode": 0,
+        "pos": [
+          38.586735654194285,
+          -69.40486050909055
+        ],
+        "widgets_values": [
+          {},
+          {
+            "type": "PowerLoraLoaderHeaderWidget"
+          },
+          {},
+          ""
+        ],
+        "inputs": [
+          {
+            "name": "model",
+            "type": "MODEL",
+            "link": 214
+          },
+          {
+            "name": "clip",
+            "type": "CLIP",
+            "link": 232
+          }
+        ],
+        "outputs": [
+          {
+            "type": "MODEL",
+            "links": [
+              191
+            ]
+          },
+          {
+            "type": "CLIP",
+            "links": [
+              202,
+              216
+            ]
+          }
+        ],
+        "properties": {
+          "Show Strengths": "Single Strength"
+        }
+      },
+      {
+        "id": 104,
+        "type": "WidgetToString",
+        "mode": 4,
+        "pos": [
+          -621.7751971609109,
+          -465.2856419549285
+        ],
+        "widgets_values": [
+          0,
+          "ckpt_name",
+          false,
+          "",
+          2
+        ],
+        "inputs": [
+          {
+            "name": "any_input",
+            "type": "*",
+            "link": 219
+          },
+          {
+            "name": "id",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "id"
+            }
+          },
+          {
+            "name": "widget_name",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "widget_name"
+            }
+          },
+          {
+            "name": "return_all",
+            "type": "BOOLEAN",
+            "link": null,
+            "widget": {
+              "name": "return_all"
+            }
+          },
+          {
+            "name": "node_title",
+            "type": "STRING",
+            "link": null,
+            "widget": {
+              "name": "node_title"
+            }
+          },
+          {
+            "name": "allowed_float_decimals",
+            "type": "INT",
+            "link": null,
+            "widget": {
+              "name": "allowed_float_decimals"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "STRING",
+            "links": [
+              209
+            ]
+          }
+        ]
+      },
+      {
+        "id": 78,
+        "type": "LoadImage",
+        "mode": 0,
+        "pos": [
+          -593.2994993166212,
+          173.3156555437426
+        ],
+        "widgets_values": [
+          "请选择完整穿着的参考图.png",
+          "image"
+        ],
+        "inputs": [
+          {
+            "name": "image",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "image"
+            }
+          },
+          {
+            "name": "upload",
+            "type": "IMAGEUPLOAD",
+            "link": null,
+            "widget": {
+              "name": "upload"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "IMAGE",
+            "links": [
+              199,
+              223,
+              224
+            ]
+          },
+          {
+            "type": "MASK",
+            "links": null
+          }
+        ]
+      },
+      {
+        "id": 118,
+        "type": "CheckpointLoaderSimple",
+        "mode": 0,
+        "pos": [
+          -342.6668305603117,
+          -78.77781299783646
+        ],
+        "widgets_values": [
+          ""
+        ],
+        "inputs": [
+          {
+            "name": "ckpt_name",
+            "type": "COMBO",
+            "link": null,
+            "widget": {
+              "name": "ckpt_name"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "type": "MODEL",
+            "links": [
+              214,
+              219
+            ]
+          },
+          {
+            "type": "CLIP",
+            "links": [
+              232
+            ]
+          },
+          {
+            "type": "VAE",
+            "links": [
+              233,
+              234,
+              235,
+              236
+            ]
+          }
+        ]
+      }
+    ],
+    "links": [
+      [
+        141,
+        66,
+        0,
+        75,
+        0,
+        "MODEL"
+      ],
+      [
+        178,
+        93,
+        0,
+        88,
+        0,
+        "IMAGE"
+      ],
+      [
+        188,
+        8,
+        0,
+        102,
+        0,
+        "IMAGE"
+      ],
+      [
+        191,
+        103,
+        0,
+        66,
+        0,
+        "MODEL"
+      ],
+      [
+        199,
+        78,
+        0,
+        93,
+        0,
+        "IMAGE"
+      ],
+      [
+        202,
+        103,
+        1,
+        77,
+        0,
+        "CLIP"
+      ],
+      [
+        208,
+        106,
+        0,
+        102,
+        1,
+        "METADATA"
+      ],
+      [
+        211,
+        117,
+        0,
+        106,
+        5,
+        "INT"
+      ],
+      [
+        214,
+        118,
+        0,
+        103,
+        0,
+        "MODEL"
+      ],
+      [
+        216,
+        103,
+        1,
+        119,
+        0,
+        "CLIP"
+      ],
+      [
+        219,
+        118,
+        0,
+        104,
+        0,
+        "*"
+      ],
+      [
+        223,
+        78,
+        0,
+        77,
+        2,
+        "IMAGE"
+      ],
+      [
+        224,
+        78,
+        0,
+        119,
+        2,
+        "IMAGE"
+      ],
+      [
+        225,
+        75,
+        0,
+        121,
+        0,
+        "MODEL"
+      ],
+      [
+        226,
+        119,
+        0,
+        121,
+        1,
+        "CONDITIONING"
+      ],
+      [
+        227,
+        77,
+        0,
+        121,
+        2,
+        "CONDITIONING"
+      ],
+      [
+        228,
+        88,
+        0,
+        121,
+        3,
+        "LATENT"
+      ],
+      [
+        229,
+        117,
+        0,
+        121,
+        14,
+        "INT"
+      ],
+      [
+        231,
+        121,
+        1,
+        8,
+        0,
+        "LATENT"
+      ],
+      [
+        232,
+        118,
+        1,
+        103,
+        1,
+        "CLIP"
+      ],
+      [
+        233,
+        118,
+        2,
+        8,
+        1,
+        "VAE"
+      ],
+      [
+        234,
+        118,
+        2,
+        119,
+        1,
+        "VAE"
+      ],
+      [
+        235,
+        118,
+        2,
+        77,
+        1,
+        "VAE"
+      ],
+      [
+        236,
+        118,
+        2,
+        88,
+        1,
+        "VAE"
+      ],
+      [
+        239,
+        124,
+        0,
+        121,
+        10,
+        "INT"
+      ],
+      [
+        240,
+        124,
+        0,
+        106,
+        6,
+        "INT"
+      ]
+    ]
+  },
+  "definitions": {
+    "VAEEncode": {
+      "input": {
+        "required": {
+          "pixels": [
+            "IMAGE"
+          ],
+          "vae": [
+            "VAE"
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "pixels",
+          "vae"
+        ]
+      },
+      "output": [
+        "LATENT"
+      ],
+      "output_node": false
+    },
+    "ModelSamplingAuraFlow": {
+      "input": {
+        "required": {
+          "model": [
+            "MODEL"
+          ],
+          "shift": [
+            "FLOAT",
+            {
+              "default": 1.73,
+              "min": 0,
+              "max": 100,
+              "step": 0.01
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "model",
+          "shift"
+        ]
+      },
+      "output": [
+        "MODEL"
+      ],
+      "output_node": false
+    },
+    "CFGNorm": {
+      "input": {
+        "required": {
+          "model": [
+            "MODEL",
+            {}
+          ],
+          "strength": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": 0,
+              "max": 100,
+              "step": 0.01
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "model",
+          "strength"
+        ]
+      },
+      "output": [
+        "MODEL"
+      ],
+      "output_node": false
+    },
+    "ImageScaleToTotalPixels": {
+      "input": {
+        "required": {
+          "image": [
+            "IMAGE",
+            {}
+          ],
+          "upscale_method": [
+            "COMBO",
+            {
+              "multiselect": false,
+              "options": [
+                "nearest-exact",
+                "bilinear",
+                "area",
+                "bicubic",
+                "lanczos"
+              ]
+            }
+          ],
+          "megapixels": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": 0.01,
+              "max": 16,
+              "step": 0.01
+            }
+          ],
+          "resolution_steps": [
+            "INT",
+            {
+              "advanced": true,
+              "default": 1,
+              "min": 1,
+              "max": 256
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "image",
+          "upscale_method",
+          "megapixels",
+          "resolution_steps"
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_node": false
+    },
+    "Image Saver Simple": {
+      "input": {
+        "required": {
+          "images": [
+            "IMAGE",
+            {}
+          ],
+          "filename": [
+            "STRING",
+            {
+              "default": "%time_%basemodelname_%seed",
+              "multiline": false
+            }
+          ],
+          "path": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": false
+            }
+          ],
+          "extension": [
+            [
+              "png",
+              "jpeg",
+              "jpg",
+              "webp"
+            ],
+            {}
+          ],
+          "lossless_webp": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ],
+          "quality_jpeg_or_webp": [
+            "INT",
+            {
+              "default": 100,
+              "min": 1,
+              "max": 100
+            }
+          ],
+          "optimize_png": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ],
+          "embed_workflow": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ],
+          "save_workflow_as_json": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ]
+        },
+        "optional": {
+          "metadata": [
+            "METADATA",
+            {
+              "default": null
+            }
+          ],
+          "counter": [
+            "INT",
+            {
+              "default": 0,
+              "min": 0,
+              "max": 18446744073709552000
+            }
+          ],
+          "time_format": [
+            "STRING",
+            {
+              "default": "%Y-%m-%d-%H%M%S",
+              "multiline": false
+            }
+          ],
+          "show_preview": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ]
+        },
+        "hidden": {
+          "prompt": "PROMPT",
+          "extra_pnginfo": "EXTRA_PNGINFO"
+        }
+      },
+      "input_order": {
+        "required": [
+          "images",
+          "filename",
+          "path",
+          "extension",
+          "lossless_webp",
+          "quality_jpeg_or_webp",
+          "optimize_png",
+          "embed_workflow",
+          "save_workflow_as_json"
+        ],
+        "optional": [
+          "metadata",
+          "counter",
+          "time_format",
+          "show_preview"
+        ],
+        "hidden": [
+          "prompt",
+          "extra_pnginfo"
+        ]
+      },
+      "output": [
+        "STRING",
+        "STRING"
+      ],
+      "output_node": true
+    },
+    "TextEncodeQwenImageEdit": {
+      "input": {
+        "required": {
+          "clip": [
+            "CLIP",
+            {}
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "dynamicPrompts": true
+            }
+          ]
+        },
+        "optional": {
+          "vae": [
+            "VAE",
+            {}
+          ],
+          "image": [
+            "IMAGE",
+            {}
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "clip",
+          "prompt"
+        ],
+        "optional": [
+          "vae",
+          "image"
+        ]
+      },
+      "output": [
+        "CONDITIONING"
+      ],
+      "output_node": false
+    },
+    "VAEDecode": {
+      "input": {
+        "required": {
+          "samples": [
+            "LATENT",
+            {}
+          ],
+          "vae": [
+            "VAE",
+            {}
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "samples",
+          "vae"
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_node": false
+    },
+    "PrimitiveInt": {
+      "input": {
+        "required": {
+          "value": [
+            "INT",
+            {
+              "min": -9223372036854776000,
+              "max": 9223372036854776000,
+              "control_after_generate": true
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "value"
+        ]
+      },
+      "output": [
+        "INT"
+      ],
+      "output_node": false
+    },
+    "ClownsharKSampler_Beta": {
+      "input": {
+        "required": {
+          "eta": [
+            "FLOAT",
+            {
+              "default": 0.5,
+              "min": -100,
+              "max": 100,
+              "step": 0.01,
+              "round": false
+            }
+          ],
+          "sampler_name": [
+            [
+              "linear/euler"
+            ],
+            {
+              "default": "multistep/res_2m"
+            }
+          ],
+          "scheduler": [
+            [
+              "simple",
+              "beta57"
+            ],
+            {
+              "default": "beta57"
+            }
+          ],
+          "steps": [
+            "INT",
+            {
+              "default": 30,
+              "min": 1,
+              "max": 10000
+            }
+          ],
+          "steps_to_run": [
+            "INT",
+            {
+              "default": -1,
+              "min": -1,
+              "max": 10000
+            }
+          ],
+          "denoise": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": -10000,
+              "max": 10000,
+              "step": 0.01
+            }
+          ],
+          "cfg": [
+            "FLOAT",
+            {
+              "default": 5.5,
+              "min": -100,
+              "max": 100,
+              "step": 0.01,
+              "round": false
+            }
+          ],
+          "seed": [
+            "INT",
+            {
+              "default": 0,
+              "min": -1,
+              "max": 18446744073709552000
+            }
+          ],
+          "sampler_mode": [
+            [
+              "unsample",
+              "standard",
+              "resample"
+            ],
+            {
+              "default": "standard"
+            }
+          ],
+          "bongmath": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ]
+        },
+        "optional": {
+          "model": [
+            "MODEL"
+          ],
+          "positive": [
+            "CONDITIONING"
+          ],
+          "negative": [
+            "CONDITIONING"
+          ],
+          "latent_image": [
+            "LATENT"
+          ],
+          "sigmas": [
+            "SIGMAS"
+          ],
+          "guides": [
+            "GUIDES"
+          ],
+          "options": [
+            "OPTIONS",
+            {}
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "eta",
+          "sampler_name",
+          "scheduler",
+          "steps",
+          "steps_to_run",
+          "denoise",
+          "cfg",
+          "seed",
+          "sampler_mode",
+          "bongmath"
+        ],
+        "optional": [
+          "model",
+          "positive",
+          "negative",
+          "latent_image",
+          "sigmas",
+          "guides",
+          "options"
+        ]
+      },
+      "output": [
+        "LATENT",
+        "LATENT",
+        "OPTIONS"
+      ],
+      "output_node": false
+    },
+    "TextEncodeQwenImageEditPlus": {
+      "input": {
+        "required": {
+          "clip": [
+            "CLIP",
+            {}
+          ],
+          "prompt": [
+            "STRING",
+            {
+              "multiline": true,
+              "dynamicPrompts": true
+            }
+          ]
+        },
+        "optional": {
+          "vae": [
+            "VAE",
+            {}
+          ],
+          "image1": [
+            "IMAGE",
+            {}
+          ],
+          "image2": [
+            "IMAGE",
+            {}
+          ],
+          "image3": [
+            "IMAGE",
+            {}
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "clip",
+          "prompt"
+        ],
+        "optional": [
+          "vae",
+          "image1",
+          "image2",
+          "image3"
+        ]
+      },
+      "output": [
+        "CONDITIONING"
+      ],
+      "output_node": false
+    },
+    "Image Saver Metadata": {
+      "input": {
+        "optional": {
+          "modelname": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": false
+            }
+          ],
+          "positive": [
+            "STRING",
+            {
+              "default": "unknown",
+              "multiline": true
+            }
+          ],
+          "negative": [
+            "STRING",
+            {
+              "default": "unknown",
+              "multiline": true
+            }
+          ],
+          "width": [
+            "INT",
+            {
+              "default": 512,
+              "min": 0,
+              "max": 16384,
+              "step": 8
+            }
+          ],
+          "height": [
+            "INT",
+            {
+              "default": 512,
+              "min": 0,
+              "max": 16384,
+              "step": 8
+            }
+          ],
+          "seed_value": [
+            "INT",
+            {
+              "default": 0,
+              "min": 0,
+              "max": 18446744073709552000
+            }
+          ],
+          "steps": [
+            "INT",
+            {
+              "default": 20,
+              "min": 1,
+              "max": 10000
+            }
+          ],
+          "cfg": [
+            "FLOAT",
+            {
+              "default": 7,
+              "min": 0,
+              "max": 100
+            }
+          ],
+          "sampler_name": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": false
+            }
+          ],
+          "scheduler_name": [
+            "STRING",
+            {
+              "default": "normal",
+              "multiline": false
+            }
+          ],
+          "denoise": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": 0,
+              "max": 1
+            }
+          ],
+          "clip_skip": [
+            "INT",
+            {
+              "default": 0,
+              "min": -24,
+              "max": 24
+            }
+          ],
+          "additional_hashes": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": false
+            }
+          ],
+          "download_civitai_data": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ],
+          "easy_remix": [
+            "BOOLEAN",
+            {
+              "default": true
+            }
+          ],
+          "custom": [
+            "STRING",
+            {
+              "default": "",
+              "multiline": false
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "optional": [
+          "modelname",
+          "positive",
+          "negative",
+          "width",
+          "height",
+          "seed_value",
+          "steps",
+          "cfg",
+          "sampler_name",
+          "scheduler_name",
+          "denoise",
+          "clip_skip",
+          "additional_hashes",
+          "download_civitai_data",
+          "easy_remix",
+          "custom"
+        ]
+      },
+      "output": [
+        "METADATA",
+        "STRING",
+        "STRING"
+      ],
+      "output_node": false
+    },
+    "Any to String (Image Saver)": {
+      "input": {
+        "required": {
+          "value": [
+            "*"
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "value"
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_node": false
+    },
+    "Int Literal (Image Saver)": {
+      "input": {
+        "required": {
+          "int": [
+            "INT",
+            {
+              "default": 0,
+              "min": 0,
+              "max": 1000000
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "int"
+        ]
+      },
+      "output": [
+        "INT"
+      ],
+      "output_node": false
+    },
+    "INTConstant": {
+      "input": {
+        "required": {
+          "value": [
+            "INT",
+            {
+              "default": 0,
+              "min": -18446744073709552000,
+              "max": 18446744073709552000
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "value"
+        ]
+      },
+      "output": [
+        "INT"
+      ],
+      "output_node": false
+    },
+    "Power Lora Loader (rgthree)": {
+      "input": {
+        "required": {},
+        "optional": {
+          "model": [
+            "MODEL"
+          ],
+          "clip": [
+            "CLIP"
+          ]
+        },
+        "hidden": {}
+      },
+      "input_order": {
+        "required": [],
+        "optional": [
+          "model",
+          "clip"
+        ],
+        "hidden": []
+      },
+      "output": [
+        "MODEL",
+        "CLIP"
+      ],
+      "output_node": false
+    },
+    "WidgetToString": {
+      "input": {
+        "required": {
+          "id": [
+            "INT",
+            {
+              "default": 0,
+              "min": 0,
+              "max": 100000,
+              "step": 1
+            }
+          ],
+          "widget_name": [
+            "STRING",
+            {
+              "multiline": false
+            }
+          ],
+          "return_all": [
+            "BOOLEAN",
+            {
+              "default": false
+            }
+          ]
+        },
+        "optional": {
+          "any_input": [
+            "*"
+          ],
+          "node_title": [
+            "STRING",
+            {
+              "multiline": false
+            }
+          ],
+          "allowed_float_decimals": [
+            "INT",
+            {
+              "default": 2,
+              "min": 0,
+              "max": 10
+            }
+          ]
+        },
+        "hidden": {
+          "extra_pnginfo": "EXTRA_PNGINFO",
+          "prompt": "PROMPT",
+          "unique_id": "UNIQUE_ID"
+        }
+      },
+      "input_order": {
+        "required": [
+          "id",
+          "widget_name",
+          "return_all"
+        ],
+        "optional": [
+          "any_input",
+          "node_title",
+          "allowed_float_decimals"
+        ],
+        "hidden": [
+          "extra_pnginfo",
+          "prompt",
+          "unique_id"
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_node": false
+    },
+    "LoadImage": {
+      "input": {
+        "required": {
+          "image": [
+            [
+              "clothed-reference-fixture.png"
+            ],
+            {
+              "image_upload": true
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "image"
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "MASK"
+      ],
+      "output_node": false
+    },
+    "CheckpointLoaderSimple": {
+      "input": {
+        "required": {
+          "ckpt_name": [
+            [
+              "outfit-edit-fixture.safetensors"
+            ],
+            {}
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "ckpt_name"
+        ]
+      },
+      "output": [
+        "MODEL",
+        "CLIP",
+        "VAE"
+      ],
+      "output_node": false
+    },
+    "LoraLoader": {
+      "input": {
+        "required": {
+          "model": [
+            "MODEL",
+            {}
+          ],
+          "clip": [
+            "CLIP",
+            {}
+          ],
+          "lora_name": [
+            [
+              "fabric-fixture.safetensors"
+            ],
+            {}
+          ],
+          "strength_model": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": -100,
+              "max": 100,
+              "step": 0.01
+            }
+          ],
+          "strength_clip": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": -100,
+              "max": 100,
+              "step": 0.01
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "model",
+          "clip",
+          "lora_name",
+          "strength_model",
+          "strength_clip"
+        ]
+      },
+      "output": [
+        "MODEL",
+        "CLIP"
+      ],
+      "output_node": false
+    },
+    "LoraLoaderModelOnly": {
+      "input": {
+        "required": {
+          "model": [
+            "MODEL"
+          ],
+          "lora_name": [
+            [
+              "fabric-fixture.safetensors"
+            ]
+          ],
+          "strength_model": [
+            "FLOAT",
+            {
+              "default": 1,
+              "min": -100,
+              "max": 100,
+              "step": 0.01
+            }
+          ]
+        }
+      },
+      "input_order": {
+        "required": [
+          "model",
+          "lora_name",
+          "strength_model"
+        ]
+      },
+      "output": [
+        "MODEL"
+      ],
+      "output_node": false
+    }
+  }
+}

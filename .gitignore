@@ -1,0 +1,16 @@
+node_modules/
+.upstream/
+.local/
+*.log
+.env
+.env.*
+__pycache__/
+integrations/coding/bin/
+scripts/vps-comfy-bridge.py
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.pem
+*.key
+

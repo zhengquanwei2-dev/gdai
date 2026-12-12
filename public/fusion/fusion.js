@@ -1,0 +1,1 @@
+export { t as disposeFusionSurfaces, n as disposers, c as mountCapabilities, d as mountResourceLibrary, u as mountTaskCenter, l as openAssetPicker, f as openImageViewer, r as renderAt, i as renderChatSurface, a as renderHomeWelcome, o as renderNavigation, s as roots, p as syncImageViewers } from "./integration-BiqMYon7.js";

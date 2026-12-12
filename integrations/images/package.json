@@ -1,0 +1,1 @@
+{"name":"moshu-image-integrations","private":true,"type":"module","dependencies":{"clsx":"2.1.1","esbuild":"0.25.12","https-proxy-agent":"7.0.6","image-size":"2.3.0","lucide-react":"0.468.0","pngjs":"7.0.0","react":"19.1.4","react-dom":"19.1.4","undici":"6.21.3","ws":"8.18.3"}}

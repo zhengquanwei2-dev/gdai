@@ -1,0 +1,165 @@
+.gd-policy-page {
+  min-height: 100dvh;
+  overflow: auto;
+  background: var(--bg-canvas, #f6f7fb);
+  color: var(--ink-primary, #242636);
+  font-family: var(--font-sans, inherit);
+}
+
+.gd-policy-header {
+  min-height: 68px;
+  padding: 10px max(22px, calc((100vw - 1040px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink-primary, #242636) 8%, transparent);
+  background: color-mix(in srgb, var(--bg-surface, #fff) 88%, transparent);
+}
+
+.gd-policy-brand,
+.gd-policy-back,
+.gd-policy-tabs a,
+.gd-policy-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.gd-policy-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+
+.gd-policy-brand img { display: block; }
+
+.gd-policy-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-secondary, #626678);
+  font-size: 0.84rem;
+}
+
+.gd-policy-main {
+  width: min(100% - 36px, 860px);
+  margin: 48px auto 60px;
+  padding: clamp(22px, 5vw, 52px);
+  border: 1px solid color-mix(in srgb, var(--ink-primary, #242636) 9%, transparent);
+  border-radius: 24px;
+  background: var(--bg-surface, #fff);
+  box-shadow: 0 20px 60px rgb(38 46 74 / 7%);
+}
+
+.gd-policy-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--brand, #8058eb);
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.gd-policy-main h1 {
+  margin: 12px 0 4px;
+  font-size: clamp(1.8rem, 5vw, 2.45rem);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+
+.gd-policy-version {
+  margin: 8px 0 0;
+  color: var(--ink-muted, #85899a);
+  font-size: 0.8rem;
+}
+
+.gd-policy-intro {
+  max-width: 700px;
+  margin: 18px 0 24px;
+  color: var(--ink-secondary, #626678);
+  font-size: 0.98rem;
+  line-height: 1.8;
+}
+
+.gd-policy-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--bg-subtle, #f3f3f8);
+}
+
+.gd-policy-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: var(--ink-secondary, #626678);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.gd-policy-tabs a[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--brand, #8058eb) 20%, transparent);
+  background: var(--bg-surface, #fff);
+  color: var(--brand, #8058eb);
+  box-shadow: 0 2px 8px rgb(38 46 74 / 5%);
+}
+
+.gd-policy-content {
+  display: grid;
+  gap: 25px;
+  margin-top: 30px;
+}
+
+.gd-policy-content section {
+  padding-bottom: 23px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink-primary, #242636) 8%, transparent);
+}
+
+.gd-policy-content section:last-child { padding-bottom: 0; border-bottom: 0; }
+
+.gd-policy-content h2 {
+  margin: 0 0 10px;
+  font-size: 1.03rem;
+  line-height: 1.45;
+}
+
+.gd-policy-content p,
+.gd-policy-content li {
+  color: var(--ink-secondary, #626678);
+  font-size: 0.9rem;
+  line-height: 1.85;
+}
+
+.gd-policy-content p { margin: 8px 0 0; }
+.gd-policy-content ul { display: grid; gap: 6px; margin: 10px 0 0; padding-left: 1.25rem; }
+
+.gd-policy-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 34px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--ink-primary, #242636) 8%, transparent);
+  color: var(--ink-muted, #85899a);
+  font-size: 0.78rem;
+}
+
+.gd-policy-footer a { color: var(--brand, #8058eb); font-weight: 650; }
+
+@media (max-width: 600px) {
+  .gd-policy-header { min-height: 58px; padding-inline: 16px; }
+  .gd-policy-main { width: min(100% - 20px, 860px); margin: 14px auto 24px; padding: 21px 17px; border-radius: 19px; }
+  .gd-policy-tabs { gap: 5px; padding: 8px; }
+  .gd-policy-tabs a { flex: 1 1 100%; }
+  .gd-policy-content { gap: 21px; margin-top: 25px; }
+  .gd-policy-content p, .gd-policy-content li { font-size: 0.86rem; }
+}

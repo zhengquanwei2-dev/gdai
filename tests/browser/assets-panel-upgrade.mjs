@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {chromium} from '../../.upstream/librechat/node_modules/playwright/index.mjs';
+
+const root=fileURLToPath(new URL('../..',import.meta.url));
+const data=await mkdtemp(join(tmpdir(),'moshu-assets-panel-upgrade-'));
+const freePort=async()=>{const s=createServer().listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;};
+const port=await freePort(),preview=await freePort(),origin='http://127.0.0.1:'+port;
+const service=spawn(process.execPath,['server/main.mjs'],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,MOSHU_DATA:data,PORT:String(port),MOSHU_PREVIEW_PORT:String(preview)}});
+const exited=once(service,'exit');
+const api=async(path,method='GET',body)=>{const r=await fetch(origin+path,{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)});assert.ok(r.ok,path+' '+r.status);return r.json();};
+const upload=async(id,name,mime,body)=>{const r=await fetch(origin+'/api/projects/'+id+'/uploads',{method:'POST',headers:{'content-type':mime,'x-filename':encodeURIComponent(name)},body});assert.equal(r.status,201);return r.json();};
+let browser;
+try{
+  let ready=false;for(let i=0;i<120;i++){try{await api('/api/bootstrap');ready=true;break;}catch{await delay(60);}}assert.ok(ready);
+  const project=await api('/api/projects','POST',{title:'文件管理与预览验收'}),path='/api/projects/'+project.id;
+  const image=await upload(project.id,'sample.png','image/png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=','base64'));
+  const document=await upload(project.id,'brief.txt','text/plain','Only this temporary file may be deleted by the fixture.');
+  const audio=await upload(project.id,'voice.wav','audio/wav',Buffer.from('RIFF'+String.fromCharCode(36,0,0,0)+'WAVEfmt '+String.fromCharCode(16,0,0,0,1,0,1,0,64,31,0,0,128,62,0,0,2,0,16,0)+'data'+String.fromCharCode(0,0,0,0),'binary'));
+  const folder=join(data,'projects',project.id);await mkdir(join(folder,'draft-source'),{recursive:true});
+  await writeFile(join(folder,'code-draft.json'),JSON.stringify({entry:'index.html',files:['index.html'],updatedAt:'panel-fixture'}));
+  await writeFile(join(folder,'draft-source','index.html'),'<!doctype html><label>名称<input></label><button>开始播放</button><output>0</output><script>let n=0;document.querySelector("button").onclick=()=>{if(!n){n=1;setInterval(()=>document.querySelector("output").value=++n,50);}};</script>');
+  browser=await chromium.launch({headless:true,executablePath:process.env.MOSHU_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin+'/#/project/'+project.id);await page.locator('#prompt').waitFor();
+  assert.equal(await page.locator('.inspector').isVisible(),false,'新项目面板默认收起');
+  await page.getByRole('button',{name:'作品与文件',exact:true}).click();
+  await page.locator('[data-action="files-tab"]').click();
+  await page.locator('.panel-file-card').first().waitFor();assert.equal(await page.locator('.panel-file-card').count(),3);
+  await page.getByLabel('文件类型').selectOption('image');assert.equal(await page.locator('.panel-file-card').count(),1);await page.getByLabel('选择 sample.png').check();
+  await page.getByLabel('文件类型').selectOption('audio');assert.equal(await page.locator('.panel-file-card').count(),1);await page.getByText('voice.wav',{exact:true}).waitFor();
+  await page.getByLabel('文件类型').selectOption('other');await page.getByLabel('选择 brief.txt').check();
+  await page.getByLabel('文件类型').selectOption('all');
+  await page.getByRole('searchbox',{name:'搜索项目文件'}).fill('brief');assert.equal(await page.locator('.panel-file-card').count(),1);
+  assert.equal(await page.getByRole('searchbox',{name:'搜索项目文件'}).evaluate(el=>el===globalThis.document.activeElement),true,'搜索重绘保留焦点');
+  await page.getByRole('searchbox',{name:'搜索项目文件'}).fill('');
+  await page.getByRole('button',{name:'删除所选 · 2',exact:true}).click();
+  await page.getByRole('dialog',{name:'删除所选文件'}).getByRole('button',{name:'取消',exact:true}).click();assert.equal((await api(path)).assets.length,3);
+  let failOnce=true;await page.route('**/assets/'+document.id,route=>{if(route.request().method()==='DELETE'&&failOnce){failOnce=false;return route.fulfill({status:503,json:{error:'临时占用，请重试'}});}return route.continue();});
+  await page.getByRole('button',{name:'删除所选 · 2',exact:true}).click();await page.getByRole('dialog',{name:'删除所选文件'}).getByRole('button',{name:'确认删除',exact:true}).click();
+  await page.waitForFunction(()=>globalThis.document.querySelectorAll('.panel-file-card').length===2);
+  assert.deepEqual((await api(path)).assets.map(a=>a.id).sort(),[document.id,audio.id].sort(),'部分失败保留未成功与未选中文件');
+  assert.equal(await page.getByLabel('选择 brief.txt').isChecked(),true,'失败项仍选中便于重试');
+  await page.getByRole('button',{name:'删除所选 · 1',exact:true}).click();await page.getByRole('dialog',{name:'删除所选文件'}).getByRole('button',{name:'确认删除',exact:true}).click();
+  await page.waitForFunction(()=>globalThis.document.querySelectorAll('.panel-file-card').length===1);assert.equal((await api(path)).assets[0].id,audio.id);
+  assert.equal((await fetch(origin+image.url)).status,404);
+  await page.locator('[data-action="preview-tab"]').first().click();
+  const frame=page.frameLocator('iframe.site-preview');await frame.getByLabel('名称').fill('预览需要保留的输入');await frame.getByRole('button',{name:'开始播放'}).click();
+  await page.waitForTimeout(200);const before=Number(await frame.locator('output').textContent());
+  await page.getByRole('button',{name:'放大',exact:true}).click();await page.getByRole('button',{name:'返回工作区',exact:true}).click();
+  assert.equal(await frame.getByLabel('名称').inputValue(),'预览需要保留的输入');assert.ok(Number(await frame.locator('output').textContent())>=before,'预览切换未重建 iframe');
+  for(const width of [768,390,320]){
+    await page.setViewportSize({width,height:900});
+    const toggle=page.getByRole('button',{name:'作品与文件',exact:true});
+    if(!(await page.locator('.inspector').isVisible()))await toggle.click();
+    assert.equal(await page.locator('#topbar').evaluate(el=>el.inert),false,'就地作品页保留顶栏可用');
+    assert.equal(await page.locator('.project-shell').evaluate(el=>el.classList.contains('panel-expanded')),false,'默认面板不触发全屏modal');
+    assert.ok(await page.evaluate(()=>globalThis.document.documentElement.scrollWidth<=innerWidth+1),'面板手机无横向溢出');
+    await toggle.click();await page.locator('#prompt').waitFor();await toggle.click();await frame.getByLabel('名称').waitFor();
+    assert.equal(await frame.getByLabel('名称').inputValue(),'预览需要保留的输入','就地显示保留预览输入');
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS · 默认收起、图片/音频/文本过滤、搜索焦点、批删取消/部分失败/重试、未选中保护、桌面预览连续、768/390/320就地作品页');
+}finally{
+  await browser?.close();if(service.exitCode===null&&service.signalCode===null)service.kill();await exited;await rm(data,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}
